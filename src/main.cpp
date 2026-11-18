@@ -17,10 +17,12 @@ struct AutonOption {
   void (*fn)();
 };
 AutonOption auton_options[] = {
-    {"Cup+Goal R", auton_button_1},
-    {"Cup+Goal L", auton_button_1_other_side},
-    {"Skills", skills_auton},
-    {"Drive Test", tune_test},
+    {"Cup+Goal R 10pts", auton_button_1},             // currently gets 18 pts: one pin and one cup
+    {"Cup+Goal L 10pts", auton_button_1_other_side},  // same just reversed
+    {"Skills", skills_auton},                         // 38 pts currently
+    {"Skills R 20pts", auton_right_skills},           // 20 pts currently
+    {"Skills L 20pts", auton_left_skills},            // mirror of the right one
+    {"Drive Test", tune_test}
 };
 constexpr int AUTON_COUNT = sizeof(auton_options) / sizeof(auton_options[0]);
 int auton_index = 0;
@@ -76,6 +78,11 @@ void drive_with_anti_tip() {
   constexpr double LEAN_DEADBAND_DEG = 3;  // ignore leans smaller than this
   constexpr double BALANCE_GAIN = 8;       // speed per degree of lean
   constexpr int BALANCE_SIGN = 1;          // flip if it drives the wrong way
+  constexpr bool STRAIGHT_HOLD_ON = false;  // turn this on to keep it straight with no turn input
+  constexpr double HOLD_GAIN = 2.5;        // turn power per degree off the held heading
+  constexpr double HOLD_MAX = 30;          // most the straight-hold can turn
+  constexpr int HOLD_SETTLE_MS = 150;      // wait this long after the turn stick is released before holding
+  constexpr int HOLD_MIN_STICK = 10;       // below this forward/back stick it doesn't hold
 
   auto stick = [](pros::controller_analog_e_t axis) {
     int v = master.get_analog(axis);
@@ -91,6 +98,26 @@ void drive_with_anti_tip() {
   fwd_now += std::clamp(fwd - fwd_now, -step, step);
 
   turn *= 1 - TURN_CUT_AT_TOP * lift_t;
+
+  // keeps it straight when driving with no turn input, any turn on the stick turns it off
+  static bool holding = false;
+  static double hold_heading = 0;
+  static std::uint32_t straight_since = 0;
+  double heading = chassis.imu.get_heading();
+  if (stick(pros::E_CONTROLLER_ANALOG_RIGHT_X) != 0 || std::abs(stick(pros::E_CONTROLLER_ANALOG_LEFT_Y)) < HOLD_MIN_STICK ||
+      !std::isfinite(heading)) {
+    holding = false;
+    straight_since = pros::millis();
+  } else if (!holding && pros::millis() - straight_since > HOLD_SETTLE_MS) {
+    holding = true;
+    hold_heading = heading;
+  }
+  if (STRAIGHT_HOLD_ON && holding) {
+    double err = hold_heading - heading;
+    while (err > 180) err -= 360;
+    while (err < -180) err += 360;
+    turn += std::clamp(err * HOLD_GAIN, -HOLD_MAX, HOLD_MAX);
+  }
 
   // imu is sideways so roll is the forward/back tilt
   double tilt = chassis.imu.get_roll() - level_tilt;
@@ -135,6 +162,12 @@ void opcontrol() {
       claw::open();
       claw::close_when_pin();
       master.print(2, 0, "CUP + PIN      ");
+    }
+
+    if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_B)) {
+      lift::go_to_pin();
+      claw::open();
+      claw::close_when_pin();
     }
 
     if (master.get_digital(pros::E_CONTROLLER_DIGITAL_R1)) {

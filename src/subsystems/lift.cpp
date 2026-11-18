@@ -82,6 +82,7 @@ void go_to_height(double inches) {
 }
 
 void go_to_cup_and_pin() { go_to_height(4.5); }
+void go_to_pin() { go_to_height(1.9); }
 
 void update(int stick) {
   int mm = claw_distance.get();

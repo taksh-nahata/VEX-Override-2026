@@ -18,7 +18,7 @@ constexpr double SENSOR_DELAY_S = 0.04;  // raise this if it still closes late
 constexpr double LEAD_S = CLOSE_TIME_S + SENSOR_DELAY_S;
 
 constexpr int LOOP_MS = 10;
-constexpr double MAX_SPEED = 2500;  // anything faster is just EZ resetting the position
+constexpr double MAX_SPEED = 2500;       // anything faster is just EZ resetting the position
 constexpr double SPEED_SMOOTH_S = 0.03, ACCEL_SMOOTH_S = 0.06;  // smoothing
 
 // for the brain screen
@@ -95,7 +95,7 @@ void initialize() {
         shown_closed_mm = valid ? mm : last_mm;
         shown_closed_speed = v;
         close();
-        pros::c::controller_rumble(pros::E_CONTROLLER_MASTER, ".");  // buzz when it grabs something
+        pros::c::controller_rumble(pros::E_CONTROLLER_MASTER, "-");  // buzz when it grabs something
       }
       pros::delay(LOOP_MS);
     }

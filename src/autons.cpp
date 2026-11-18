@@ -131,17 +131,18 @@ void auton_button_1_other_side() {
   chassis.pid_wait();
 }
 
-void skills_auton() {
+void auton_right_skills() {
   chassis.odom_xyt_set(0_in, 0_in, 0_deg);  // starting pose
   chassis.pid_odom_set({{0_in, 5_in}, ez::fwd, 110}, true);
   chassis.pid_wait();
   chassis.pid_odom_set({{0_in, -5_in}, ez::rev, 110}, true);
   chassis.pid_wait();
-  chassis.pid_odom_set({{0_in, 0_in}, ez::fwd, 110}, true);
+  chassis.pid_odom_set({{0_in, 5_in}, ez::fwd, 110}, true);
   chassis.pid_wait();
   chassis.pid_odom_set({{0_in, -5_in}, ez::rev, 120}, true);
   chassis.pid_wait();
-  chassis.pid_odom_set({{9.5_in, 11_in, 55_deg}, ez::fwd, 90}, true);  // the goal
+  chassis.pid_odom_set({{{0_in, 5_in}, ez::fwd, 90},
+                        {{10.5_in, 11_in, 56_deg}, ez::fwd, 90}}, true);  // the goal
   lift::go_to_height(5.5);  // alliance goal
   lift_wait();
   chassis.pid_wait();
@@ -157,17 +158,112 @@ void skills_auton() {
   chassis.pid_wait_quick_chain();
   claw::close_when_pin();  // cup is around 9, 34
   chassis.pid_odom_set({{{-5_in, 7_in}, ez::fwd, 90},
-                      {{9_in, 34_in, 45_deg}, ez::fwd, 60},
-                      {{12_in, 37_in, 45_deg}, ez::fwd, 40}}, true);  // last point is past the cup in case it's farther
+                      {{10_in, 34_in, 45_deg}, ez::fwd, 60},
+                      {{13_in, 37_in, 45_deg}, ez::fwd, 40}}, true);  // last point is past the cup in case it's farther
   std::uint32_t start = pros::millis();
   while (!claw::closed() && chassis.drive_mode_get() != ez::DISABLE && pros::millis() - start < 4000) pros::delay(10);
   chassis.drive_mode_set(ez::DISABLE);  // stops driving once the claw closes
-  pros::delay(100);
-  chassis.pid_turn_set({14_in, 18_in}, ez::fwd, 80);
+  pros::delay(200);
+  chassis.pid_turn_set({14_in, 14_in}, ez::fwd, 80);
   lift::go_to_height(18.0);
   lift_wait();
   chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{14_in, 18_in, 140_deg}, ez::fwd, 80}, true);
+  chassis.pid_odom_set({{14_in, 14_in, 140_deg}, ez::fwd, 80}, true);
+  chassis.pid_wait();
+  lift::go_to_height(10.0);
+  lift_wait();
+  claw::open();  // drop the cup into the goal
+  pros::delay(200);
+  chassis.pid_odom_set({{-5_in, 45_in}, ez::rev, 100}, true);
+  chassis.pid_wait();
+}
+
+// left side of auton_right_skills, mirrored: x and headings flipped
+void auton_left_skills() {
+  chassis.odom_xyt_set(0_in, 0_in, 0_deg);  // starting pose
+  chassis.pid_odom_set({{0_in, 5_in}, ez::fwd, 110}, true);
+  chassis.pid_wait();
+  chassis.pid_odom_set({{0_in, -5_in}, ez::rev, 110}, true);
+  chassis.pid_wait();
+  chassis.pid_odom_set({{0_in, 5_in}, ez::fwd, 110}, true);
+  chassis.pid_wait();
+  chassis.pid_odom_set({{0_in, -5_in}, ez::rev, 120}, true);
+  chassis.pid_wait();
+  chassis.pid_odom_set({{{0_in, 5_in}, ez::fwd, 90},
+                        {{-11.5_in, 11_in, -59_deg}, ez::fwd, 90}}, true);  // the goal
+  lift::go_to_height(7);  // alliance goal
+  lift_wait();
+  chassis.pid_wait();
+  lift::go_to_height(3.5);
+  lift_wait();
+  claw::open();   // drop the pin into the goal
+  pros::delay(300);
+  chassis.pid_odom_set({{3_in, 4_in}, ez::rev, 100}, true);
+  lift::go_to_height(5.0);  // cup pickup
+  lift_wait();
+  chassis.pid_wait();
+  chassis.pid_turn_set({8_in, 7_in}, ez::fwd, 100);
+  chassis.pid_wait_quick_chain();
+  claw::close_when_pin();  // cup is around -9, 34
+  chassis.pid_odom_set({{{5_in, 7_in}, ez::fwd, 90},
+                      {{-10_in, 34_in, -45_deg}, ez::fwd, 60},
+                      {{-13_in, 37_in, -45_deg}, ez::fwd, 40}}, true);  // last point is past the cup in case it's farther
+  std::uint32_t start = pros::millis();
+  while (!claw::closed() && chassis.drive_mode_get() != ez::DISABLE && pros::millis() - start < 4000) pros::delay(10);
+  chassis.drive_mode_set(ez::DISABLE);  // stops driving once the claw closes
+  pros::delay(200);
+  chassis.pid_turn_set({-14_in, 14_in}, ez::fwd, 80);
+  lift::go_to_height(18.0);
+  lift_wait();
+  chassis.pid_wait_quick_chain();
+  chassis.pid_odom_set({{-14_in, 14_in, -140_deg}, ez::fwd, 80}, true);
+  chassis.pid_wait();
+  lift::go_to_height(10.0);
+  lift_wait();
+  claw::open();  // drop the cup into the goal
+  pros::delay(200);
+  chassis.pid_odom_set({{5_in, 45_in}, ez::rev, 100}, true);
+  chassis.pid_wait();
+}
+
+void skills_auton() {
+  chassis.odom_xyt_set(0_in, 0_in, 0_deg);  // starting pose
+  chassis.pid_odom_set({{0_in, 5_in}, ez::fwd, 110}, true);
+  chassis.pid_wait();
+  chassis.pid_odom_set({{0_in, -5_in}, ez::rev, 110}, true);
+  chassis.pid_wait();
+  chassis.pid_odom_set({{0_in, 5_in}, ez::fwd, 110}, true);
+  chassis.pid_wait();
+  chassis.pid_odom_set({{0_in, -5_in}, ez::rev, 120}, true);
+  chassis.pid_wait();
+  chassis.pid_odom_set({{{0_in, 5_in}, ez::fwd, 90},
+                        {{10.5_in, 11_in, 56_deg}, ez::fwd, 90}}, true);  // the goal
+  lift::go_to_height(6.5);  // alliance goal
+  lift_wait();
+  chassis.pid_wait();
+  lift::go_to_height(3.0);
+  lift_wait();
+  claw::open();   // drop the pin into the goal
+  pros::delay(300);
+  chassis.pid_odom_set({{-3_in, 4_in}, ez::rev, 100}, true);
+  lift::go_to_height(5.0);  // cup pickup
+  lift_wait();
+  chassis.pid_wait();
+  chassis.pid_turn_set({-8_in, 7_in}, ez::fwd, 100);
+  chassis.pid_wait_quick_chain();
+  claw::close_when_pin();  // cup is around 9, 34
+  chassis.pid_odom_set({{{-5_in, 7_in}, ez::fwd, 90},
+                      {{10_in, 34_in, 45_deg}, ez::fwd, 60},
+                      {{13_in, 37_in, 45_deg}, ez::fwd, 40}}, true);  // last point is past the cup in case it's farther
+  std::uint32_t start = pros::millis();
+  while (!claw::closed() && chassis.drive_mode_get() != ez::DISABLE && pros::millis() - start < 4000) pros::delay(10);
+  chassis.drive_mode_set(ez::DISABLE);  // stops driving once the claw closes
+  pros::delay(200);
+  chassis.pid_turn_set({14_in, 14_in}, ez::fwd, 80);
+  lift::go_to_height(18.0);
+  lift_wait();
+  chassis.pid_wait_quick_chain();
+  chassis.pid_odom_set({{14_in, 14_in, 130_deg}, ez::fwd, 80}, true);
   chassis.pid_wait();
   lift::go_to_height(10.0);
   lift_wait();
@@ -190,12 +286,16 @@ void skills_auton() {
   while (!claw::closed() && chassis.drive_mode_get() != ez::DISABLE && pros::millis() - start < 4000) pros::delay(10);
   chassis.drive_mode_set(ez::DISABLE);
   pros::delay(200);
-  chassis.pid_turn_set({18, 11}, ez::fwd, 80);
+  chassis.pid_turn_set({12, 9.5}, ez::fwd, 80);
   chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{15_in, 11_in}, ez::fwd, 40}, true);
+  chassis.pid_odom_set({{12_in, 9.5_in}, ez::fwd, 40}, true);
   lift::go_to_height(20.0);
   lift_wait();
-  chassis.pid_wait();
+  // moves on once we're within 2 in of the goal, or after 2.5 s so it can't get stuck here
+  std::uint32_t arrive_start = pros::millis();
+  while (pros::millis() - arrive_start < 2500 &&
+         !(std::fabs(chassis.odom_x_get() - 12) < 2 && std::fabs(chassis.odom_y_get() - 11) < 2))
+    pros::delay(10);
   lift::go_to_height(17.0);
   lift_wait();
   claw::open();  // drop the pin into the goal
