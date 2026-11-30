@@ -8,8 +8,8 @@
 namespace lift {
 
 // two motors on one shaft (MotorGroup gave a link error)
-pros::Motor motor(PORT_LIFT, pros::v5::MotorGears::green, pros::v5::MotorUnits::degrees);
-pros::Motor motor_2(PORT_LIFT_2, pros::v5::MotorGears::green, pros::v5::MotorUnits::degrees);
+pros::Motor motor(PORT_LIFT, pros::v5::MotorGears::red, pros::v5::MotorUnits::degrees);
+pros::Motor motor_2(PORT_LIFT_2, pros::v5::MotorGears::red, pros::v5::MotorUnits::degrees);
 pros::Rotation rotation(PORT_LIFT_ROTATION);  // for position()
 pros::Distance claw_distance(PORT_CLAW_DISTANCE);  // height comes from this
 
@@ -27,14 +27,15 @@ void initialize() {
   motor_2.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
 }
 
-constexpr double LIFT_BOTTOM_DEG = 244.2;  // raw reading with the lift all the way down
+// raw reading with the lift all the way down. the raw reading goes UP as the lift goes up, to 188.5 at the very top
+constexpr double LIFT_BOTTOM_DEG = 90.8;
 
 double raw_angle() {
   return rotation.get_angle() / 100.0;
 }
 
 double position() {
-  double deg = LIFT_BOTTOM_DEG - raw_angle();  // raw goes down as the lift goes up
+  double deg = raw_angle() - LIFT_BOTTOM_DEG;  // 0 at the bottom, bigger as it goes up
   if (deg > 180) deg -= 360;  // in case 0/360 is inside the lift's travel
   if (deg < -180) deg += 360;
   return deg;
@@ -42,14 +43,16 @@ double position() {
 
 // limits in position() degrees, everything goes through move()
 constexpr double LIFT_MIN_DEG = 0;
-constexpr double LIFT_MAX_DEG = 100;
+constexpr double LIFT_MAX_DEG = 97.7;  // 188.5 - 90.8
 // slows down near the limits so momentum doesn't carry it past
 constexpr double SLOW_ZONE_DEG = 30;
 constexpr int CREEP = 25;
+// stops the lift at the measured top and bottom of its travel, set false to move it freely
+constexpr bool LIMITS_ON = true;
 
 void move(int voltage) {
   double raw = raw_angle();
-  if (raw <= 360) {  // a failed read is huge, skip the limits then
+  if (LIMITS_ON && raw <= 360) {  // a failed read is huge, skip the limits then
     double pos = position();
     double left = voltage > 0 ? LIFT_MAX_DEG - pos : pos - LIFT_MIN_DEG;  // degrees to the limit ahead
     if (voltage != 0) {
@@ -59,6 +62,13 @@ void move(int voltage) {
         voltage = std::clamp(voltage, -cap, cap);
       }
     }
+  }
+  if (voltage == 0) {  // let go of the stick: lock where it is (hold brake) until something moves it
+    motor.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
+    motor_2.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
+    motor.brake();
+    motor_2.brake();
+    return;
   }
   motor.move(voltage);
   motor_2.move(voltage);
@@ -81,8 +91,17 @@ void go_to_height(double inches) {
   homing = true;
 }
 
-void go_to_cup_and_pin() { go_to_height(4.5); }
-void go_to_pin() { go_to_height(1.9); }
+void move_to(double inches, int timeout_ms) {
+  go_to_height(inches);
+  std::uint32_t t0 = pros::millis();
+  while (homing && pros::millis() - t0 < (std::uint32_t)timeout_ms) {
+    update(0);
+    pros::delay(10);
+  }
+}
+
+void go_to_cup_and_pin() { go_to_height(1.7); }
+void go_to_pin() { go_to_height(2.2); }
 
 void update(int stick) {
   int mm = claw_distance.get();

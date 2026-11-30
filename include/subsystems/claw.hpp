@@ -1,22 +1,27 @@
 #pragma once
+#include <cstdint>
 
 namespace claw {
 
-void set_pos_fn(double (*inches)());  // robot position in inches, for the auto close
 void initialize();
 
-void close_when_pin();  // closes by itself when a pin gets close, open/close/toggle cancel it
+void close();  // keeps pulling in until it grips something (current spike), then stops and the ratchet holds
+void open();   // spins backward for a moment so the pin can drop out
+void toggle();
+void keep_closing();  // keeps the claw motor running closed after a grab, until the next claw action (open, close, release, grab)
+void close_when_pin();  // same as close, there is no pin sensor
+
+bool closed();  // closed and finished gripping
+
+// for autons, these wait until they are done
+bool grab(int timeout_ms = 3000);  // pulls in until it stalls on something. true if it gripped, false if it gave up
+void release();                    // opens long enough to let go
 
 // for the brain screen
-double pin_mm();
-double pin_speed();
-double close_mm();
-double closed_at_mm();
-double closed_speed();
-
-bool closed();
-void open();
-void close();
-void toggle();
+std::int32_t current_ma();
+int velocity_rpm();
+std::int32_t peak_ma();  // highest current during the last close
+bool gripped();          // the last close has gripped something
+const char* state_name();
 
 }  // namespace claw

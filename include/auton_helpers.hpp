@@ -1,0 +1,41 @@
+#pragma once
+
+// Everything you need to write an auton. Every function waits until it is done, so an auton is just a list of lines.
+//
+// Positions are inches from the start pose: +y is forward, +x is right. Angles are degrees, + is clockwise (turning right).
+//
+//   auton::start(0, 0, 0);               // where the robot is standing
+//   auton::go_to(0, 24);                 // drive to a point
+//   auton::flip_toggles();               // flip the toggles to the color of the auton you picked (set in main.cpp)
+//   toggles::go_to(toggles::RED);        // or a specific color
+//   lift::move_to(12);                   // lift up to 12 in
+//   claw::grab();                        // pull in a pin or cup
+//   claw::release();                     // let it go
+
+#include "subsystems/claw.hpp"
+#include "subsystems/lift.hpp"
+#include "subsystems/toggles.hpp"
+
+namespace auton {
+
+void start(double x, double y, double heading_deg);   // call first: tells odom where the robot is standing
+
+void drive(double inches, int speed = 100);           // straight. negative is backward
+void turn(double degrees, int speed = 100);           // turn by this much, + is right
+void turn_to(double heading_deg, int speed = 100);    // turn to face this heading
+void face(double x, double y, int speed = 100);       // turn to face a point on the field
+
+void go_to(double x, double y, int speed = 100);                       // odom: drive forward to a point
+void go_to(double x, double y, double heading_deg, int speed = 100);  // same, and end facing this heading
+void back_to(double x, double y, int speed = 100);                     // odom: drive backward to a point
+// use this instead of go_to(x, y, heading) when it has to end facing a way: the one-motion version spins at the end. this drives to the
+// point, and as soon as it is close it hands over to the (well tuned) turn, so it ends facing the heading
+void go_to_facing(double x, double y, double heading_deg, int speed = 100, double handover_in = 2.5);
+
+void wait(int ms);
+void wait_for_grab(int timeout_ms = 4000);   // while a move is running: waits until the claw has something, then stops the drive
+
+extern toggles::Color alliance;           // set from the selected auton before it runs
+void flip_toggles(int timeout_ms = 3000);  // toggles::go_to(alliance)
+
+}  // namespace auton
