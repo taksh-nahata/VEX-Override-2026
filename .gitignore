@@ -17,8 +17,8 @@ temp.errors
 .d/
 # scratch recordings and plots
 *.csv
-rec*.cpp
-replay.cpp
-map*.png
-field_small.png
+/rec*.cpp
+/replay.cpp
+/map*.png
+/field_small.png
 __pycache__/
