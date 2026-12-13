@@ -1,0 +1,1109 @@
+#!/usr/bin/env python3
+"""Turns a robot recording (rec_N.csv from the SD card) into autons.cpp lines.
+
+  python path_to_auton.py rec.csv [more.csv ...] [function_name] [--start X Y DIR] [--max-speed 110] [--last] [--force]
+  python path_to_auton.py --selftest
+--tight: the generated code makes odom stops quit within 0.5 in instead of 1 / 3 in (auton::tight_stops).
+REPLAY CHECK: a generated auton that starts with align::start() logs its own run. Run it, tap the brain screen (terminal open, capture to replay.csv), then
+  python path_to_auton.py rec.csv replay.csv [name] --start ...   rebuilds the code from the recording and tells you where each stop really was
+(the Brain won't log the run while a recording is still waiting to be printed).
+
+--infer-start: with no wall sensors, finds the start from where the claw GRABBED things (the Brain logs a grip bit: the claw closed on something, its current spiked) by putting
+every grab on the nearest pin / stack of the field grid, searching around the --start you gave. --claw X Y: where the claw closes with the lift low, inches right / forward of the odom center.
+--start: where the robot starts on the field map, X Y in inches from the field center (+x right, +y up) and DIR = up/right/down/left or degrees
+(0 = up the map, clockwise). With it, every pickup and score is snapped onto the real pin / goal positions (field layout in PINS / GOALS below).
+More readings: record the same auton several times and tap the brain screen after each; every complete recording in the files is one reading and
+they are averaged key point by key point (--last uses only the newest). The Brain prints each recording twice, and a few lost rows are filled in.
+
+Recording: run  pros terminal --output rec.csv  on the computer (the controller's USB port works, so the robot can roam free). Put the robot
+at the start pose, press Y on the controller, push or drive it through the auton, and pause about 1 second at every important point
+(a goal, a pickup, a spot where it has to face a certain way). Press Y again: the data is printed to the terminal. Close the terminal. Claw and lift actions
+count as key points by themselves. Everything between key points is filtered into a few waypoints, so the wobble of pushing it by hand
+does not matter.
+"""
+import csv
+import math
+import sys
+from pathlib import Path
+
+DWELL_S = 0.6                 # standing still this long makes a key point
+STILL_V, STILL_W = 4.0, 10.0  # in/s and deg/s under which the robot counts as standing still
+TURN_MIN = 15                 # degrees of turning in place that count as a turn
+RDP_EPS = 2.0                 # in: wiggle in the path smaller than this is thrown away
+HEADING_MIN = 12              # degrees: an end heading further than this from the travel direction becomes a boomerang end
+SLOW_DIST, SLOW_SPEED = 6.0, 45   # a pickup is approached fast, then the last SLOW_DIST inches at SLOW_SPEED
+SCORE_SPEED = 90              # speed into a goal
+LIFT_AFTER_IN = 4             # in: a lift raise during a drive starts after the robot has gone this far (past its speed-up)
+LIFT_STEP = 1.5              # in: lift changes smaller than this are ignored
+TURN_SPEED = 100
+
+
+def wrap(a):
+    return (a + 180) % 360 - 180
+
+
+def num(v, step=0.5):
+    s = f"{round(v / step) * step:.1f}".rstrip("0").rstrip(".")
+    return "0" if s in ("", "-0") else s
+
+
+def smooth(a, w=5):
+    h = w // 2
+    return [sum(a[max(0, i - h):i + h + 1]) / len(a[max(0, i - h):i + h + 1]) for i in range(len(a))]
+
+
+class Rec:
+    def __init__(self, rows):
+        self.t = [r[0] / 1000 for r in rows]
+        th, last = [], 0
+        for r in rows:   # unwrap the heading so a turn through 180 is not a jump
+            last = r[3] if not th else th[-1] + wrap(r[3] - th[-1])
+            th.append(last)
+        self.x, self.y, self.th = smooth([r[1] for r in rows]), smooth([r[2] for r in rows]), smooth(th)
+        lift = []
+        for r in rows:   # a lift reading far out of range (sensor sees nothing) keeps the last good one
+            lift.append(r[4] if r[4] < 60 or not lift else lift[-1])
+        self.lift = lift
+        self.claw = [int(r[5]) & 1 for r in rows]          # bit 0: claw closed
+        self.tog = [(int(r[5]) >> 1) & 1 for r in rows]    # bit 1: a toggle is spinning (newer firmware)
+        self.grip = [(int(r[5]) >> 2) & 1 for r in rows]   # bit 2: the claw closed ON something (its motor current spiked), not on air (newer firmware)
+        self.d = [[int(v) for v in r[6:]] for r in rows]   # the wall distance sensors in mm (-1 = nothing); empty with the older firmware
+        self.sensors = None                                # where they sit on the robot: [(x, y, deg)], printed by the Brain
+        self.replay = False                                # True: the robot's own log of an auton run, not a recording you pushed around
+        self.n = len(rows)
+
+    def dist(self, i, j):
+        return math.hypot(self.x[i] - self.x[j], self.y[i] - self.y[j])
+
+    def pose(self, a, b):   # average pose over a standing-still range
+        c = b - a + 1
+        return (sum(self.x[a:b + 1]) / c, sum(self.y[a:b + 1]) / c, sum(self.th[a:b + 1]) / c)
+
+    def lift_at(self, a, b=None):
+        v = sorted(self.lift[a:(b if b is not None else a) + 1])
+        return v[len(v) // 2]
+
+
+FORCE = False   # --force: convert even if rows are missing
+
+
+def fletcher16(b):
+    x = y = 0
+    for ch in b.encode():
+        x = (x + ch) % 255
+        y = (y + x) % 255
+    return y << 8 | x
+
+
+def line_ok(body, cs):   # 4 hex digits = Fletcher-16 (current firmware), 2 = the old plain sum (older captures)
+    v = int(cs, 16)
+    return fletcher16(body) == v if len(cs) == 4 else sum(body.encode()) & 0xFF == v
+
+
+def linktest(path):
+    """The Brain's one-time link test (tap the brain screen with nothing recorded): the same 200 rows at several speeds, id = the gap in ms
+    (+1000 = blocking writes). Says which speeds lost nothing."""
+    got, total = {}, {}
+    for line in open(path, errors="ignore"):
+        line = line.strip()
+        if line.startswith("REC_END") and line.count(",") == 3:
+            f = line.split(",")
+            if f[1].isdigit() and f[3].isdigit():
+                total[int(f[1])] = int(f[3])
+        if not line.startswith("D,") or "*" not in line:
+            continue
+        body, _, cs = line.rpartition("*")
+        try:
+            if line_ok(body, cs):
+                f = body.split(",")
+                got.setdefault(int(f[1]), set()).add(int(f[2]))
+        except ValueError:
+            pass
+    clean = []
+    for rid in sorted(got, key=lambda r: (r // 1000, -(r % 1000))):
+        gap, blk = rid % 1000, rid >= 1000
+        ok = len(got[rid]) == 200
+        print(f"gap {gap:>2} ms{', blocking writes' if blk else '':<17}: {len(got[rid])}/200 rows" + ("  ok" if ok else "  LOST DATA"))
+        if ok:
+            clean.append((gap, blk))
+    if not got:
+        print("no test data in that file: the terminal has to be open BEFORE you tap the brain screen, with nothing recorded")
+    elif clean:
+        best = min(clean)
+        print(f"fastest that lost nothing: {best[0]} ms per row" + (" with blocking writes" if best[1] else "") + ". tell Claude, it sets LINE_GAP_MS (and the blocking mode) to match")
+    else:
+        print("every speed lost data: the link is the problem (try the Brain's own USB port instead of the controller's)")
+
+
+def load(path):
+    """The robot prints lines like  D,<recording id>,<row>,<t_ms>,<x*10>,<y*10>,<theta*10>,<lift*100>,<claw>*<checksum>.  Every line stands on its
+    own, so lines the USB link drops or garbles are simply skipped, and every print in the file is merged: tap the brain screen again and the
+    holes fill in. The newest recording in the file is used once it has all its rows."""
+    groups, expect, totals, css, sensors, kinds = {}, {}, {}, {}, {}, {}
+    for line in open(path, errors="ignore"):
+        line = line.strip()
+        if line.startswith("K,") and "*" in line:   # K,<id>,<1 = a replay of an auton>
+            body, _, cs = line.rpartition("*")
+            try:
+                if line_ok(body, cs):
+                    f = body.split(",")
+                    kinds[int(f[1])] = int(f[2])
+            except ValueError:
+                pass
+            continue
+        if line.startswith("S,") and "*" in line:   # the sensors' places on the robot: S,<id>,x,y,deg,x,y,deg,... (times 10)
+            body, _, cs = line.rpartition("*")
+            try:
+                if line_ok(body, cs):
+                    f = body.split(",")
+                    v = [int(a) / 10 for a in f[2:]]
+                    sensors[int(f[1])] = [tuple(v[i:i + 3]) for i in range(0, len(v) - 2, 3)]
+            except ValueError:
+                pass
+            continue
+        if line.startswith("REC_BEGIN") or line.startswith("REC_END"):
+            f = line.split(",")
+            if len(f) in (3, 4) and f[1].isdigit() and f[2].isdigit():
+                expect[int(f[1])] = int(f[2])
+                if len(f) == 4 and f[3].isdigit() and line.startswith("REC_END"):
+                    totals[int(f[1])] = int(f[3])   # the sum of every row's checksum: proves the merge is exact
+            continue
+        if not line.startswith("D,") or "*" not in line:
+            continue
+        body, _, cs = line.rpartition("*")
+        try:
+            if not line_ok(body, cs):
+                continue   # garbled
+            f = body.split(",")
+            rid, idx, t, x, y, th, lift, claw = (int(v) for v in f[1:9])
+            extra = [int(v) for v in f[9:]]   # the wall sensors (new firmware), none in older captures
+        except (ValueError, UnicodeEncodeError):
+            continue
+        groups.setdefault(rid, {})[idx] = [t, x / 10, y / 10, th / 10, lift / 100, claw] + extra
+        css.setdefault(rid, {})[idx] = int(cs, 16)
+    if not groups:
+        return [load_plain(path)]
+    recs = []
+    for rid in groups:   # in the order they appear in the file = oldest first (the id is the Brain's clock since it booted, so a reboot makes a newer recording's id SMALLER). every complete recording is one reading
+        if rid in (3, 6, 12, 25, 1001, 1003, 1006) and expect.get(rid) == 200:   # the one-time link test: 200 made-up rows, ids are its print speeds. not a recording
+            continue
+        got, n = groups[rid], expect.get(rid)
+        n = n if n is not None else max(got) + 1
+        missing = [i for i in range(n) if i not in got]
+        print(f"// recording {rid}: {len(got)} of {n} rows arrived" + (f", {len(missing)} missing" if missing else ""))
+        if not missing and rid in totals:
+            ok = sum(css[rid].values()) & 0xFFFF == totals[rid]
+            print("// verified: every row matches the Brain's own total, nothing lost or changed" if ok else
+                  "// WARNING: all rows arrived but the Brain's total does not match: a damaged row slipped through. print it again")
+        filled = fill_holes(got, n, missing)
+        if filled is None:   # a hole too big to guess across
+            print(f"// WARNING: recording {rid} is missing {len(missing)} rows in long stretches (first: row {missing[0]}); print it again with the terminal open to fill them in")
+            if not FORCE:
+                continue
+            rows = [got[i] for i in sorted(got)]
+        else:
+            rows = filled
+        if len(rows) >= 10:
+            rec = Rec(rows)
+            rec.sensors = sensors.get(rid)
+            rec.replay = kinds.get(rid) == 1
+            recs.append(rec)
+    if not recs:
+        sys.exit("no complete recording in that file: tap the brain screen again with the terminal still open (every print fills in more), or run with --force")
+    return recs
+
+
+def fill_holes(got, n, missing, max_run=3, max_frac=0.05):
+    """A few single rows lost by the USB link are guessed from the rows around them (20 rows a second: three in a row is 0.15 s, the robot
+    barely moves). Longer holes, or more than 5% missing, are not guessed: returns None."""
+    if len(missing) > max_frac * n:
+        return None
+    rows = []
+    for i in range(n):
+        if i in got:
+            rows.append(got[i])
+            continue
+        a = max((j for j in got if j < i), default=None)
+        b = min((j for j in got if j > i), default=None)
+        if a is None or b is None:   # the first or last rows: copy the nearest one
+            j = b if a is None else a
+            if j is None or abs(i - j) > max_run:
+                return None
+            rows.append(list(got[j]))
+            continue
+        if b - a - 1 > max_run:
+            return None
+        f = (i - a) / (b - a)
+        pa, pb = got[a], got[b]
+        rows.append([pa[k] + f * (pb[k] - pa[k]) for k in range(5)] + [pa[5]] + pa[6:])
+    return rows
+
+
+def load_plain(path):   # the older print format: plain CSV rows
+    blocks, rows, expect, begun = [], [], None, False   # a capture can hold several prints of the data: the last complete one is used
+    for line in open(path, errors="ignore"):   # a pros terminal capture has other lines around the data, those are skipped
+        line = line.strip()
+        if line.startswith("REC_BEGIN"):
+            rows, begun = [], True
+            expect = int(line.split(",")[1]) if "," in line and line.split(",")[1].isdigit() else None
+            continue
+        if line.startswith("REC_END"):
+            n = int(line.split(",")[1]) if "," in line and line.split(",")[1].isdigit() else None
+            blocks.append((rows, expect if begun else None, n))   # no REC_BEGIN seen = the terminal started late: a partial block
+            rows, begun, expect = [], False, None
+            continue
+        try:
+            v = [float(p) for p in line.split(",")]
+        except ValueError:
+            continue
+        if len(v) == 6 and all(math.isfinite(x) for x in v) and (not rows or v[0] > rows[-1][0]):   # a garbled line can't go backwards in time
+            rows.append(v)
+    ok = [b for b in blocks if b[1] is not None and len(b[0]) == b[1] == b[2]]
+    if ok:
+        rows = ok[-1][0]
+    elif blocks:
+        rows = blocks[-1][0]
+        if blocks[-1][1] is None:
+            print(f"// WARNING: this capture starts in the middle of the data ({len(rows)} rows): the terminal was started too late. start it first, then tap the brain screen")
+        else:
+            print(f"// WARNING: the last print has {len(rows)} rows but should have {blocks[-1][1]}: some lines were lost. tap the brain screen again to get a clean copy")
+    else:
+        print("// WARNING: no REC_BEGIN/REC_END in that file (the terminal started late or stopped early). using whatever rows are there")
+    gaps = sum(1 for a, b in zip(rows, rows[1:]) if b[0] - a[0] > 150)
+    if gaps:
+        print(f"// WARNING: {gaps} gaps in the recording, the code around them may be wrong")
+    if len(rows) < 10:
+        sys.exit("that recording is too short to use")
+    return Rec(rows)
+
+
+def still_runs(R):
+    n = R.n
+    flags = []
+    for i in range(n):
+        a, b = max(0, i - 1), min(n - 1, i + 1)
+        dt = (R.t[b] - R.t[a]) or 1e-3
+        v = math.hypot(R.x[b] - R.x[a], R.y[b] - R.y[a]) / dt
+        w = abs(R.th[b] - R.th[a]) / dt
+        flags.append(v < STILL_V and w < STILL_W)
+    runs, i = [], 0
+    while i < n:
+        if flags[i]:
+            j = i
+            while j + 1 < n and flags[j + 1]:
+                j += 1
+            if R.t[j] - R.t[i] >= DWELL_S or i == 0 or j == n - 1:
+                runs.append((i, j))
+            i = j + 1
+        else:
+            i += 1
+    return runs
+
+
+def keypoints(R):
+    n = R.n
+    runs = still_runs(R)
+    kps = [{"a": a, "b": b, "still": True, "events": []} for a, b in runs]
+    if not kps or kps[0]["a"] != 0:
+        kps.insert(0, {"a": 0, "b": 0, "still": True, "events": []})
+    if kps[-1]["b"] != n - 1:
+        kps.append({"a": n - 1, "b": n - 1, "still": True, "events": []})
+    pad = max(1, int(0.4 / ((R.t[-1] - R.t[0]) / n)))
+    def put(ev):
+        i = ev[0]
+        near = next((k for k in kps if k["a"] - pad <= i <= k["b"] + pad), None)
+        if near:
+            near["events"].append(ev)
+        else:
+            kps.append({"a": i, "b": i, "still": False, "events": [ev]})
+    for i in range(1, n):   # claw changes: they belong to the key point they happen at, or make their own
+        if R.claw[i] != R.claw[i - 1]:
+            put((i, "close" if R.claw[i] else "open"))
+    flip_at = -10 ** 9
+    for i in range(1, n):   # a toggle starting to spin = one flip. spinning again within 2 s is the same flip
+        if R.tog[i] and not R.tog[i - 1] and R.t[i] - flip_at > 2:
+            put((i, "toggle"))
+            flip_at = R.t[i]
+    kps.sort(key=lambda k: k["a"])
+    # a claw close that starts a long drive before the next stop is the claw pulling in on its way TO a stack: the grab happens where the robot
+    # stops next, not where the button was pressed (the generated code would drive to the button spot, grab nothing there and drive on)
+    for k in range(1, len(kps) - 1):
+        close = [e for e in kps[k]["events"] if e[1] == "close"]
+        nxt = next((j for j in range(k + 1, len(kps)) if kps[j]["still"]), None)
+        if close and nxt is not None and not any(e[1] == "open" for j in range(k + 1, nxt + 1) for e in kps[j]["events"]) \
+                and R.dist(kps[k]["b"], kps[nxt]["a"]) > 8 and R.t[kps[k]["b"]] - R.t[close[0][0]] < 0.6:   # it drives off right after pressing close
+            kps[k]["events"] = [e for e in kps[k]["events"] if e[1] != "close"]
+            kps[nxt]["events"] += close
+    return kps
+
+
+def rdp(pts, eps):
+    if len(pts) < 3:
+        return pts
+    (x0, y0), (x1, y1) = pts[0], pts[-1]
+    L = math.hypot(x1 - x0, y1 - y0) or 1e-9
+    d, k = max((abs((x1 - x0) * (y0 - y) - (x0 - x) * (y1 - y0)) / L, i) for i, (x, y) in enumerate(pts[1:-1], 1))
+    if d <= eps:
+        return [pts[0], pts[-1]]
+    return rdp(pts[:k + 1], eps)[:-1] + rdp(pts[k:], eps)
+
+
+def bearing(p, q):   # degrees, 0 = +y (forward), clockwise positive, like the odom heading
+    return math.degrees(math.atan2(q[0] - p[0], q[1] - p[1]))
+
+
+# Field layout at the start of auton: inches from the field center, +x right, +y up, as on the planner map. The numbers are the
+# 600 / 1200 / 1745 mm grid from EZPATH's src/game/games/override.ts (it matches the planner screenshot; the manual's Appendix A only has them in
+# pictures). Its 20 pin/cup spots are a "representative" layout: CHECK against the real field setup. The 4 clusters (-24,24 / 24,-24 / -48,48 / 48,-48)
+# are the cluster centers. Toggles are not snapped.
+A, B, C = 23.62, 47.24, 68.70   # 600, 1200 and 1745 mm
+PINS = [(-A, C), (A, C), (-B, B), (B, B), (-C, A), (-A, A), (0, A), (A, A), (C, A),
+        (-A, 0), (A, 0), (-C, -A), (-A, -A), (0, -A), (A, -A), (C, -A), (-B, -B), (B, -B), (-A, -C), (A, -C)]
+GOALS = [("center goal 8.7in", 0, 0), ("neutral goal 5.8in", -A, B), ("neutral goal 5.8in", -B, A),
+         ("neutral goal 5.8in", A, -B), ("neutral goal 5.8in", B, -A), ("blue alliance goal 3.25in", A, B),
+         ("blue alliance goal 3.25in", B, A), ("red alliance goal 3.25in", -A, -B), ("red alliance goal 3.25in", -B, -A)]
+REACH_WINDOW, SIDE_WINDOW, MAX_SHIFT = (2, 20), 6, 6   # in: an element counts if it is this far ahead of the robot center, this close to its line, and snapping moves it no more than MAX_SHIFT
+
+
+def to_field(st, x, y, th):   # recording frame (0,0,0 = the start pose) -> field frame. st = (x, y, heading): heading 0 = up the map, clockwise positive
+    h = math.radians(st[2])
+    return (st[0] + x * math.cos(h) + y * math.sin(h), st[1] - x * math.sin(h) + y * math.cos(h), st[2] + th)
+
+
+def from_field(st, fx, fy):
+    h, dx, dy = math.radians(st[2]), fx - st[0], fy - st[1]
+    return (dx * math.cos(h) - dy * math.sin(h), dx * math.sin(h) + dy * math.cos(h))
+
+
+def ahead(st, pose, p):   # how far p is in front of the robot, and to the side (+ = right), along the robot's heading
+    fx, fy, fh = to_field(st, *pose)
+    h = math.radians(fh)
+    dx, dy = p[0] - fx, p[1] - fy
+    return dx * math.sin(h) + dy * math.cos(h), dx * math.cos(h) - dy * math.sin(h)
+
+
+# WALL SENSORS. The same solver as src/subsystems/align.cpp (keep them the same): the field is a square, a sensor's reading is a ray cast against the 4
+# walls, and the pose that best explains the readings (held near the prior) is the true one. Used on the readings at the start of every recording:
+# the robot is never put on the start spot exactly, and this finds where it really was, so the pickups snap to the right place and several readings
+# can be put in one frame.
+FIELD_HALF = 70.2     # in, half of the 140.4 in inside wall-to-wall (portable perimeter; 140.5 for the metal one)
+GATE, RMS_OK, HOLD = 12, 1.5, 1e-4
+MAX_START_SHIFT, MAX_START_TURN = 6, 12   # a bigger error than this is not believed or corrected
+
+
+def cast(px, py, ang):
+    a, t = math.radians(ang), 1e9
+    dx, dy = math.sin(a), math.cos(a)
+    if dx > 1e-9: t = min(t, (FIELD_HALF - px) / dx)
+    elif dx < -1e-9: t = min(t, (-FIELD_HALF - px) / dx)
+    if dy > 1e-9: t = min(t, (FIELD_HALF - py) / dy)
+    elif dy < -1e-9: t = min(t, (-FIELD_HALF - py) / dy)
+    return t
+
+
+def predict(s, p):   # what a sensor s = (x, y, deg) on the robot reads at field pose p = (x, y, heading)
+    h = math.radians(p[2])
+    return cast(p[0] + s[0] * math.cos(h) + s[1] * math.sin(h), p[1] - s[0] * math.sin(h) + s[1] * math.cos(h), p[2] + s[2])
+
+
+def solve_pose(sensors, r, prior):
+    """sensors: [(x, y, deg)], r: readings in inches (<= 0 = nothing). Returns ((x, y, heading), rms in) or None."""
+    use = [i for i in range(len(sensors)) if r[i] > 0 and abs(r[i] - predict(sensors[i], prior)) < GATE]
+    if not use:
+        return None
+    p = list(prior)
+    for _ in range(15):
+        A = [[0.0] * 4 for _ in range(3)]
+        for i in use:
+            e = r[i] - predict(sensors[i], p)
+            J = [(predict(sensors[i], [p[j] + (1e-3 if j == k else 0) for j in range(3)]) - predict(sensors[i], p)) / 1e-3 for k in range(3)]
+            for a in range(3):
+                for b in range(3):
+                    A[a][b] += J[a] * J[b]
+                A[a][3] += J[a] * e
+        for a in range(3):
+            A[a][a] += HOLD
+            A[a][3] -= HOLD * (p[a] - prior[a])
+        for c in range(3):
+            m = max(range(c, 3), key=lambda a: abs(A[a][c]))
+            A[c], A[m] = A[m], A[c]
+            if abs(A[c][c]) < 1e-12:
+                return None
+            for a in range(c + 1, 3):
+                f = A[a][c] / A[c][c]
+                A[a] = [A[a][b] - f * A[c][b] for b in range(4)]
+        d = [0.0] * 3
+        for a in (2, 1, 0):
+            d[a] = (A[a][3] - sum(A[a][b] * d[b] for b in range(a + 1, 3))) / A[a][a]
+        p = [p[j] + d[j] for j in range(3)]
+        if sum(abs(v) for v in d) < 1e-4:
+            break
+    rms = math.sqrt(sum((r[i] - predict(sensors[i], p)) ** 2 for i in use) / len(use))
+    return (tuple(p), rms) if rms < RMS_OK else None
+
+
+def true_start(R, prior):
+    """Where the recording really started, from the wall sensors in its first rows. Returns (pose, note); pose is None if it can't be told."""
+    if not R.sensors or not R.d or not R.d[0] or all(v < 0 for row in R.d for v in row):   # no sensors fitted: every reading is -1
+        return None, "no wall sensor data in the recording"
+    k = next((i for i in range(R.n) if R.dist(i, 0) > 0.5 or abs(R.th[i] - R.th[0]) > 2), R.n)   # the rows before it started moving
+    rows = R.d[:max(3, min(k, 20))]
+    r = []
+    for s in range(len(R.sensors)):
+        v = sorted(x[s] for x in rows if x[s] > 0)
+        r.append(v[len(v) // 2] / 25.4 if len(v) * 2 > len(rows) else -1)
+    got = solve_pose(R.sensors, r, prior)
+    if got is None:
+        return None, "the wall sensors did not give a consistent start (blocked, or the robot is not near where you said)"
+    p, rms = got
+    off, turn = math.hypot(p[0] - prior[0], p[1] - prior[1]), wrap(p[2] - prior[2])
+    if off > MAX_START_SHIFT or abs(turn) > MAX_START_TURN:
+        return None, f"the wall sensors put the start {off:.1f} in / {turn:.0f} deg from the one you gave: not believed"
+    return p, f"start measured with the wall sensors: {off:.1f} in and {turn:+.1f} deg from the one you gave (readings agree within {rms:.2f} in)"
+
+
+A_, B_, C_ = 23.62, 47.24, 68.7   # the EZPATH field grid: pins, stacks and goals sit on it
+ITEMS = [(-A_, C_), (A_, C_), (-B_, B_), (B_, B_), (-C_, A_), (-A_, A_), (0, A_), (A_, A_), (C_, A_), (-A_, 0), (A_, 0), (-C_, -A_), (-A_, -A_), (0, -A_),
+         (A_, -A_), (C_, -A_), (-B_, -B_), (B_, -B_), (-A_, -C_), (A_, -C_)]   # what the claw can pick up (pins and stacks)
+CLAW_LOW = (0.0, 8.56)   # from the CAD: the intake's grip point is 8.56 in ahead of the DRIVETRAIN center (tip 9.56). If the odom point is not the drivetrain center, --claw 0 Y shifts it
+
+
+def grip_rows(R):
+    """The rows where the claw closed ON something: the bit goes up and stays up while it holds. A second one within 2 s is the same grab."""
+    out = []
+    for i in range(1, R.n):
+        if R.grip[i] and not R.grip[i - 1] and (not out or R.t[i] - R.t[out[-1]] > 2):
+            out.append(i)
+    return out
+
+
+def infer_start(R, prior, reach=None, span=12.0):
+    """Where the robot started, from where it GRABBED things. Each grab puts the claw on a pin or stack, and those sit at known places on the field:
+    so the start (x, y, heading) that puts every grab closest to a pin is the real one. Searches around the start you gave. The claw closing on a
+    pin is only as exact as the pin is wide (a couple of inches), so this is a backup to the wall sensors. Returns (pose, note)."""
+    reach = reach or CLAW_LOW
+    ev = grip_rows(R)
+    if len(ev) < 2:
+        return None, f"only {len(ev)} grab(s) in the recording (needs 2 or more, and firmware that logs the grip): start not inferred"
+
+    def claw_pts(st):
+        pts = []
+        for i in ev:
+            fx, fy, fh = to_field(st, R.x[i], R.y[i], R.th[i])
+            h = math.radians(fh)
+            pts.append((fx + reach[0] * math.cos(h) + reach[1] * math.sin(h), fy - reach[0] * math.sin(h) + reach[1] * math.cos(h)))
+        return pts
+
+    def cost(st):
+        return math.sqrt(sum(min((x - a) ** 2 + (y - b) ** 2 for a, b in ITEMS) for x, y in claw_pts(st)) / len(ev))
+
+    best = (cost(prior), tuple(prior))
+    for step, rng, hrng, hstep in ((1.0, span, 8, 2.0), (0.25, 1.5, 2, 0.5)):
+        c = best[1]
+        n, m = int(rng / step), int(hrng / hstep)
+        for i in range(-n, n + 1):
+            for j in range(-n, n + 1):
+                for k in range(-m, m + 1):
+                    st = (c[0] + i * step, c[1] + j * step, c[2] + k * hstep)
+                    v = cost(st)
+                    if v < best[0] - 1e-9: best = (v, st)
+    rms0, rms1 = cost(prior), best[0]
+    if rms1 > 2.5 or rms1 > rms0 - 0.3:
+        return None, f"the {len(ev)} grabs land {rms0:.1f} in from the nearest pin with the start you gave; no better start was found (best {rms1:.1f} in): kept yours"
+    p = best[1]
+    return p, (f"start inferred from {len(ev)} grabs: ({p[0]:.1f}, {p[1]:.1f}) facing {p[2] % 360:.0f}, "
+               f"moved {math.hypot(p[0] - prior[0], p[1] - prior[1]):.1f} in and {p[2] - prior[2]:+.0f} deg from yours; the grabs land {rms1:.1f} in from the pins (was {rms0:.1f})")
+
+
+def to_base(p, st, st0):   # a pose in the frame of a run that started at field pose st, into the frame of the run that started at st0
+    if st is None or st0 is None:
+        return p
+    fx, fy, fh = to_field(st, *p)
+    x, y = from_field(st0, fx, fy)
+    return (x, y, fh - st0[2])
+
+
+def kp_pose(R, K):
+    return R.pose(K["a"], K["b"]) if K["still"] else (R.x[K["a"]], R.y[K["a"]], R.th[K["a"]])
+
+
+def merge_runs(R, kps, extra, max_gap=12, sts=None):
+    """More readings of the same auton: each extra run is lined up key point by key point (same number of key points, same claw events) and the
+    key point poses are averaged (the median when there are 3 or more runs), so one wobbly push does not decide where the robot goes.
+    A run that does not line up, or is more than max_gap inches from the first anywhere, is skipped. Returns the poses and a summary line.
+    sts: the field pose every run really started at (from the wall sensors, the first one is the base), so a run that was started a little off is
+    put into the same frame first. None for a run = unknown, taken as started at the same place."""
+    sts = sts or [None] * (len(extra) + 1)
+    runs, skipped = [(R, kps, sts[0])], 0
+    for j, (R2, k2) in enumerate(extra):
+        same = len(k2) == len(kps) and all([e[1] for e in sorted(a["events"])] == [e[1] for e in sorted(b["events"])] for a, b in zip(kps, k2))
+        if same and all(math.hypot(to_base(kp_pose(R2, b), sts[j + 1], sts[0])[0] - kp_pose(R, a)[0],
+                                   to_base(kp_pose(R2, b), sts[j + 1], sts[0])[1] - kp_pose(R, a)[1]) <= max_gap for a, b in zip(kps, k2)):
+            runs.append((R2, k2, sts[j + 1]))
+        else:
+            skipped += 1
+    poses, worst = [], 0.0
+    for k in range(len(kps)):
+        ps = [to_base(kp_pose(r, ks[k]), s, sts[0]) for r, ks, s in runs]
+        m = [sorted(p[i] for p in ps)[len(ps) // 2] if len(ps) > 2 else sum(p[i] for p in ps) / len(ps) for i in range(3)]
+        poses.append(tuple(m))
+        worst = max([worst] + [math.hypot(p[0] - m[0], p[1] - m[1]) for p in ps])
+    s = f"{len(runs)} run(s) averaged" + (f", {skipped} skipped (different key points)" if skipped else "")
+    return poses, s + (f", the runs disagree by up to {worst:.1f} in" if len(runs) > 1 else "")
+
+
+def plan_snaps(R, kps, st, poses):
+    """Every claw close should be a pin, every open a goal. Finds the element each one happened at, learns how far the claw reaches from the
+    robot's own grabs (the median), and moves each pickup / score pose so the claw is exactly on the element. Things that don't match are kept as recorded."""
+    found = {}
+    for k, K in enumerate(kps):
+        ev = sorted(e for e in K["events"] if e[1] in ("close", "open"))   # the claw events (not toggle flips)
+        if not ev or k == 0:   # the first key point is the preload the robot starts with, not something on the field
+            continue
+        pose = poses[k]
+        close = ev[0][1] == "close"
+        pool = [(f"pin at ({p[0]:g}, {p[1]:g})", p) for p in PINS] if close else [(f"{n} at ({x:g}, {y:g})", (x, y)) for n, x, y in GOALS]
+        c = sorted((math.hypot(f, s), f, name, p) for name, p in pool for f, s in [ahead(st, pose, p)]
+                   if REACH_WINDOW[0] < f < REACH_WINDOW[1] and abs(s) < SIDE_WINDOW)
+        found[k] = None if not c or (len(c) > 1 and c[1][0] < 1.5 * c[0][0]) else (close, c[0][2], c[0][3], c[0][1], pose)
+    def med(v):
+        return sorted(v)[len(v) // 2] if v else None
+    reach = {b: med([v[3] for v in found.values() if v and v[0] == b]) for b in (True, False)}
+    snaps, notes, done = {}, {}, 0
+    for k, v in found.items():
+        what = "pickup" if any(e[1] == "close" for e in sorted(e for e in kps[k]["events"] if e[1] in ("close", "open"))[:1]) else "score"
+        if v is None:
+            notes[k] = f"{what}: no single field element found ahead of the claw, kept as recorded"
+            continue
+        close, name, p, _, pose = v
+        h = math.radians(st[2] + pose[2])
+        x, y = from_field(st, p[0] - reach[close] * math.sin(h), p[1] - reach[close] * math.cos(h))
+        shift = math.hypot(x - pose[0], y - pose[1])
+        if shift > MAX_SHIFT:
+            notes[k] = f"{what}: {name} is {shift:.1f} in from where it was recorded, kept as recorded"
+            continue
+        snaps[k], done = (x, y), done + 1
+        notes[k] = f"{what}: {name}, claw reaches {reach[close]:.1f} in, moved {shift:.1f} in to line up"
+    r = lambda b: "?" if reach[b] is None else f"{reach[b]:.1f}"
+    return snaps, notes, f"snapped {done} of {len(found)} pickup/score points to the field layout (claw reach {r(True)} in at pins, {r(False)} in at goals)"
+
+
+def split_cusps(R, d0, d1, min_len=3.0):
+    """Rows d0..d1 cut into pieces that each drive one way. A recording that backs up and then drives forward is two drives (a stop in
+    between), not one: giving both the same direction sent the robot the wrong way round. Returns [(a, b), ...]."""
+    v = [(R.x[i + 1] - R.x[i]) * math.sin(math.radians(R.th[i])) + (R.y[i + 1] - R.y[i]) * math.cos(math.radians(R.th[i])) for i in range(d0, d1)]
+    sm = [sum(v[max(0, j - 2):j + 3]) / len(v[max(0, j - 2):j + 3]) for j in range(len(v))]   # inches per row, + = forward
+    cuts, sign, last = [d0], 0, 0
+    for j, x in enumerate(sm):
+        g = 1 if x > 0.15 else -1 if x < -0.15 else 0   # under about 3 in/s counts as not moving
+        if g == 0:
+            continue
+        if sign and g != sign:
+            c = d0 + (last + j) // 2 + 1
+            if R.dist(cuts[-1], c) >= min_len and R.dist(c, d1) >= min_len:
+                cuts.append(c)
+        sign, last = g, j
+    cuts.append(d1)
+    return list(zip(cuts, cuts[1:]))
+
+
+JERRY = None   # the points drawn on path.jerryio.com: [(x, y), ...] robot-center positions in field inches, the first one is the start
+
+
+def load_jerry(path):
+    """A path.jerryio.com export (.txt): the end point of every segment is a place the robot center has to be. Returns ([(x, y)], start_heading)."""
+    import json
+    line = next(l for l in open(path, encoding="utf-8", errors="ignore") if l.startswith("#PATH.JERRYIO-DATA"))
+    segs = json.loads(line.split(" ", 1)[1])["paths"][0]["segments"]
+    c = [segs[0]["controls"][0]] + [sg["controls"][-1] for sg in segs]
+    return [(p["x"], p["y"]) for p in c], c[0].get("heading", 0)
+
+
+def warp_to_jerry(R, kps, st):
+    """The drawn path is the truth for where the robot center goes on the field (the recording only knows where the odom thought it was). Every key
+    point after the start is moved onto its drawn point, and the rows between are bent by the same amount, so the path stays smooth. Headings are kept."""
+    if len(JERRY) != len(kps):
+        print(f"// WARNING: the jerry path has {len(JERRY)} points but the recording has {len(kps)} key points: not lined up, the recording is used as is")
+        return
+    d = [(0.0, 0.0)]
+    for k in range(1, len(kps)):
+        cx, cy = kp_pose(R, kps[k])[:2]
+        tx, ty = from_field(st, *JERRY[k])
+        d.append((tx - cx, ty - cy))
+    for i in range(R.n):
+        k = next((j for j in range(len(kps)) if i <= kps[j]["b"]), len(kps) - 1)
+        if i >= kps[k]["a"] or k == 0:
+            f = d[k]
+        else:   # between two key points: blends from the last one's shift to the next one's
+            b0 = kps[k - 1]["b"]
+            w = (i - b0) / max(1, kps[k]["a"] - b0)
+            f = (d[k - 1][0] + w * (d[k][0] - d[k - 1][0]), d[k - 1][1] + w * (d[k][1] - d[k - 1][1]))
+        R.x[i] += f[0]
+        R.y[i] += f[1]
+    print("// warped onto the jerry path: " + ", ".join(f"kp{k} {math.hypot(*d[k]):.1f} in" for k in range(1, len(d))))
+
+
+def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=False):
+    """targets: a dict that gets filled with where every key point was sent (for compare()). tight: the code asks for tighter stops (0.5 in)."""
+    kps = keypoints(R)
+    if JERRY and start:
+        extra = ()   # the drawn path decides the positions, so one reading is enough
+        warp_to_jerry(R, kps, start)
+    note_start, sts = "", None
+    if start:   # the real start of each run, from the wall sensors (the one you gave is only the first guess)
+        found = [true_start(r, start) for r in [R, *extra]]
+        note_start = found[0][1]
+        if found[0][0] is not None:
+            start = found[0][0]
+            sts = [p for p, _ in found]   # a run with no measured start is taken as started where the first one did
+        elif "--infer-start" in sys.argv:   # no wall sensors: the grabs against the pins and stacks
+            guess, note = infer_start(R, start)
+            note_start += "; " + note
+            if guess: start = guess
+    poses, runs_note = merge_runs(R, kps, [(R2, keypoints(R2)) for R2 in extra], sts=sts)
+    snaps, notes, summary = plan_snaps(R, kps, start, poses) if start and "--snap" in sys.argv else ({}, {}, "nothing snapped to the field (off: the claw position is not measured yet; --snap turns it on)")
+    summary = f"{runs_note}; {summary}"
+    if start:
+        summary += f"\n// {note_start}\n// register it in auton_options (main.cpp):  {{\"{name}\", {name}, toggles::BLUE, {{{start[0]:.1f}, {start[1]:.1f}, {start[2]:.1f}}}}},   // the wall sensors line the robot up with this"
+        out = ["  align::start();  // starting pose: shifts the odom by what the wall sensors measure off the start in the list, or 0, 0, 0 without them"]
+    else:
+        out = ["  chassis.odom_xyt_set(0_in, 0_in, 0_deg);  // starting pose"]
+    if tight:
+        out.append("  auton::tight_stops(true);  // odom moves quit within 0.5 in (small exit) / 1.5 in (big exit) instead of 1 / 3 in")
+    if targets is not None:
+        targets.update(start=start, pts=[], R=R)
+    commanded = R.lift[0]   # the last lift height the code asked for
+    pending = None          # a lift raise that rides along with the next drive
+    prev = None
+
+    for k, K in enumerate(kps):
+        pose = poses[k]
+        if k in snaps:
+            pose = (snaps[k][0], snaps[k][1], pose[2])
+        if targets is not None:
+            targets["pts"].append({"k": k, "pose": pose, "still": K["still"], "events": sorted(K["events"]), "t": R.t[K["a"]]})
+        if k in notes:
+            out.append("// " + notes[k])
+        close_ev =[e for e in K["events"] if e[1] == "close"]
+        pickup, score = bool(close_ev), any(e[1] == "open" for e in K["events"])
+        first_move, mid, post_turn, drive_cmd, start_turn_cmd, length = [], [], [], None, None, 0
+        wait = "chassis.pid_wait();" if K["still"] or K["events"] and any(e[1] == "close" for e in K["events"]) else "chassis.pid_wait_quick_chain();"
+
+        if prev is not None:
+            m0, m1 = prev["b"], K["a"]
+            s = next((i for i in range(m0, m1 + 1) if R.dist(i, m0) > 1.5), None)
+            if s is None:   # it never went anywhere: at most a turn in place
+                if abs(R.th[m1] - R.th[m0]) > 8:
+                    start_turn_cmd = (R.th[m1], None, False)
+                d0 = d1 = None
+            else:
+                start_turn = abs(R.th[s] - R.th[m0]) > TURN_MIN
+                d0 = s if start_turn else m0
+                e = next((i for i in range(m1, m0 - 1, -1) if R.dist(i, m1) > 1.5), m0)
+                end_turn = e > d0 and abs(R.th[m1] - R.th[e]) > TURN_MIN
+                d1 = e if end_turn else m1
+                if d1 <= d0 or R.dist(d0, d1) < 2:
+                    d0 = d1 = None
+                    if start_turn:
+                        start_turn_cmd = (R.th[s], None, False)
+            if d0 is not None:
+                subs = split_cusps(R, d0, d1)
+                cmds, length = [], 0.0
+                for si, (a0, a1) in enumerate(subs):
+                    last = si == len(subs) - 1
+                    p0 = (prev_pose[0], prev_pose[1]) if si == 0 else (R.x[a0], R.y[a0])
+                    p1 = (pose[0], pose[1]) if last else (R.x[a1], R.y[a1])
+                    pts = rdp([p0] + [(R.x[i], R.y[i]) for i in range(a0 + 1, a1)] + [p1], RDP_EPS)
+                    dot = sum((R.x[i + 1] - R.x[i]) * math.sin(math.radians(R.th[i])) + (R.y[i + 1] - R.y[i]) * math.cos(math.radians(R.th[i]))
+                              for i in range(a0, a1))
+                    rev = dot < 0
+                    if si == 0 and start_turn:
+                        start_turn_cmd = (R.th[s], pts[1], rev)
+                    # the end: a heading that differs from the travel direction is a boomerang end. a pickup or score must face its target, so the bar is lower
+                    back = next((p for p in reversed(pts[:-1]) if math.hypot(pts[-1][0] - p[0], pts[-1][1] - p[1]) >= 5), pts[0])
+                    facing = bearing(back, pts[-1]) + (180 if rev else 0)
+                    with_heading = last and not end_turn and abs(wrap(pose[2] - facing)) > (4 if pickup or score else HEADING_MIN)
+                    seg_len = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:]))
+                    length += seg_len
+                    fast = min(max_speed, 110 if seg_len > 30 else 100 if seg_len > 18 else 90 if seg_len > 10 else 80)
+                    end_speed = (SLOW_SPEED if pickup else min(fast, SCORE_SPEED) if score else fast) if last else fast
+                    wps, cum = [], 0.0
+                    for i in range(1, len(pts)):
+                        seg = math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+                        if last and pickup and seg_len > SLOW_DIST + 4 and cum < seg_len - SLOW_DIST < cum + seg:   # the point where it starts to slow
+                            f = (seg_len - SLOW_DIST - cum) / seg
+                            wps.append((pts[i - 1][0] + f * (pts[i][0] - pts[i - 1][0]), pts[i - 1][1] + f * (pts[i][1] - pts[i - 1][1]), None, fast))
+                        cum += seg
+                        slow_part = last and pickup and cum > seg_len - SLOW_DIST + 1e-9 and i < len(pts) - 1
+                        wps.append((pts[i][0], pts[i][1], None, SLOW_SPEED if slow_part else fast))
+                    wps[-1] = (p1[0], p1[1], wrap(pose[2]) if with_heading else None, end_speed)
+                    dr = "ez::rev" if rev else "ez::fwd"
+
+                    def wp(w):
+                        h = f", {num(w[2], 1)}_deg" if w[2] is not None else ""
+                        return f"{{{{{num(w[0])}_in, {num(w[1])}_in{h}}}, {dr}, {w[3]}}}"
+                    if len(wps) == 1:
+                        cmds.append(f"chassis.pid_odom_set({wp(wps[0])}, true);")
+                    else:
+                        cmds.append("chassis.pid_odom_set({" + (",\n" + " " * 24).join(wp(w) for w in wps) + "}, true);")
+                    if not last:
+                        cmds.append("chassis.pid_wait();   // it changes direction here: a full stop")
+                drive_cmd = "\n  ".join(cmds)
+                if end_turn:
+                    post_turn = [f"chassis.pid_turn_set({num(wrap(R.th[m1]), 1)}_deg, {TURN_SPEED});", "chassis.pid_wait_quick_chain();"]
+
+            # the lift while driving: a raise that was waiting, then the height it is at on arrival (the pickup height for a pickup)
+            def lift_line(h):   # a raise during a long drive waits until the robot is cruising, so its kick doesn't shove it while it speeds up
+                if drive_cmd and h > commanded and length >= 12:
+                    return f"auton::lift_after({LIFT_AFTER_IN}, {num(h)});   // raises once it is cruising"
+                return f"lift::go_async({num(h)});   // starts the lift, the drive doesn't wait for it"
+            if pending is not None:
+                mid.append(lift_line(pending))
+                commanded, pending = pending, None
+            target = R.lift_at(max(0, K["a"] - 5), max(0, K["a"] - 3))   # just before arriving: what the lift did on arrival is a pause action
+            if pickup:   # the lift goes to the pickup height first (while it drives there): the lowest point it reaches right after the claw closes
+                ci = close_ev[0][0]
+                j, h = ci, R.lift[ci]
+                while j + 1 < R.n and j - ci < 80 and R.lift[j + 1] <= R.lift[j] + 0.3:   # keeps going while it is still coming down (4 s at most)
+                    j += 1
+                target = R.lift_at(j, min(R.n - 1, j + 2)) if R.lift[j] < h - LIFT_STEP else h
+            if abs(target - commanded) > LIFT_STEP:
+                mid.append(lift_line(target))
+                commanded = target
+
+            if start_turn_cmd:
+                th, first, rev = start_turn_cmd
+                if first and abs(wrap(th - (bearing((prev_pose[0], prev_pose[1]), first) + (180 if rev else 0)))) < HEADING_MIN:
+                    t = f"chassis.pid_turn_set({{{num(first[0])}_in, {num(first[1])}_in}}, {'ez::rev' if rev else 'ez::fwd'}, {TURN_SPEED});"
+                else:
+                    t = f"chassis.pid_turn_set({num(wrap(th), 1)}_deg, {TURN_SPEED});"
+                first_move += [t]
+                if drive_cmd or not mid:
+                    first_move += ["chassis.pid_wait_quick_chain();"]
+            if pickup:
+                first_move.append("claw::close();  // pulls in while it drives to the pickup")
+            if drive_cmd:
+                first_move.append(drive_cmd)
+            out += first_move + mid
+            if drive_cmd:
+                out.append(wait)
+            elif start_turn_cmd and mid:
+                out += ["chassis.pid_wait_quick_chain();"]
+            out += post_turn
+
+        # what happens at this key point, in the order it happened
+        acts = [(i, kind) for i, kind in K["events"]]
+        base = commanded
+        if K["still"] and K["b"] - K["a"] >= 2:
+            post = R.lift_at(K["b"], min(R.n - 1, K["b"] + 3))   # where the lift ends up (a hair past the pause, it can still be moving)
+            if abs(post - base) > LIFT_STEP:
+                t_change = next((i for i in range(K["a"], K["b"] + 1) if abs(R.lift[i] - base) > LIFT_STEP), K["b"])
+                acts.append((t_change, "lift", post))
+        acts.sort(key=lambda a: a[0])
+        for j, a in enumerate(acts):
+            if a[1] == "close":
+                out += ["claw::grab(50);  // waits until it has it", "claw::keep_closing();"]
+            elif a[1] == "open":
+                out.append("claw::open();")
+            elif a[1] == "toggle":
+                out.append("auton::flip_toggles();   // you spun the toggle here: flips it to the auton's color")
+            else:
+                last = all(b[1] == "lift" for b in acts[j + 1:])
+                if a[2] > commanded and last and k < len(kps) - 1:
+                    pending = a[2]   # goes up while the next drive starts
+                    continue
+                out.append(f"lift::move_to({num(a[2])}{'' if a[2] > commanded else ', 800, 1.5'});")
+                commanded = a[2]
+        prev, prev_pose = K, pose
+
+    body = "\n".join(l if l.startswith(" ") else "  " + l for l in out)
+    head = f"// made by tools/path_to_auton.py from a {R.t[-1]:.1f} s recording, {len(kps)} key points. check every number on the robot\n// {summary}\n"
+    return f"{head}void {name}() {{\n{body}\n}}\n"
+
+
+def compare(T, P):
+    """T: what convert() filled in (where every key point was sent), P: the robot's own log of the run (a Rec). Returns the report lines:
+    where each stop really was against where the code sent it, split into along the way it was travelling (- = short) and across it, and
+    when the Brain had wall sensors, where the WALLS say it was (the odom can be wrong, the walls are the field)."""
+    st, R = T["start"], T["R"]
+    kp = keypoints(P)
+    sens = P.sensors if P.sensors and P.d and P.d[0] else None
+    lines = ["// REPLAY CHECK: where the robot really stopped against where the code sent it (inches, odom frame; along: - = SHORT of the target, + = past it; cross: + = right)"]
+    along, cross, wall_diff, last, prev = [], [], [], -1, None
+    for t in T["pts"]:
+        tp = t["pose"]
+        d = None
+        if prev is not None and math.hypot(tp[0] - prev[0], tp[1] - prev[1]) > 1:
+            L = math.hypot(tp[0] - prev[0], tp[1] - prev[1])
+            d = ((tp[0] - prev[0]) / L, (tp[1] - prev[1]) / L)
+        prev = tp
+        if not t["still"] or d is None:
+            continue
+        c = sorted((math.hypot(kp_pose(P, K)[0] - tp[0], kp_pose(P, K)[1] - tp[1]), j) for j, K in enumerate(kp) if j > last and K["still"])
+        if not c or c[0][0] > 15:
+            lines.append(f"// key point {t['k']}: the replay never stopped near ({tp[0]:.1f}, {tp[1]:.1f})")
+            continue
+        last = c[0][1]
+        K = kp[last]
+        ap = kp_pose(P, K)
+        ex, ey = ap[0] - tp[0], ap[1] - tp[1]
+        a, cr = ex * d[0] + ey * d[1], ex * d[1] - ey * d[0]   # right of the direction (dx, dy) is (dy, -dx)
+        w = ""
+        if sens and st:
+            rows = P.d[K["a"]:K["b"] + 1]
+            r = []
+            for s in range(len(sens)):
+                v = sorted(x[s] for x in rows if x[s] > 0)
+                r.append(v[len(v) // 2] / 25.4 if len(v) * 2 > len(rows) else -1)
+            got = solve_pose(sens, r, to_field(st, *ap))
+            if got:
+                wx, wy = from_field(st, got[0][0], got[0][1])
+                wa, wc = (wx - tp[0]) * d[0] + (wy - tp[1]) * d[1], (wx - tp[0]) * d[1] - (wy - tp[1]) * d[0]
+                wall_diff.append(wa - a)
+                w = f"   [walls say {abs(wa):.1f} in {'short' if wa < 0 else 'past'}, {abs(wc):.1f} in {'right' if wc > 0 else 'left'}]"
+        what = "/".join(e[1] for e in t["events"]) or "stop"
+        lines.append(f"// key point {t['k']} ({what}, {t['t']:.1f} s): wanted ({tp[0]:.1f}, {tp[1]:.1f}), stopped at ({ap[0]:.1f}, {ap[1]:.1f}): "
+                     f"{abs(a):.1f} in {'SHORT' if a < 0 else 'past'}, {abs(cr):.1f} in {'right' if cr > 0 else 'left'}, heading {wrap(ap[2] - tp[2]):+.0f} deg{w}")
+        along.append(a)
+        cross.append(cr)
+    if not along:
+        return lines + ["// nothing to compare: the replay has no stop that matches a key point (is it the replay of this auton?)"]
+    med = lambda v: sorted(v)[len(v) // 2]
+    pts = list(zip(R.x, R.y))[::2]
+    dev = []
+    for x, y in zip(P.x[::2], P.y[::2]):   # how far the replay's path is from the recorded path, point to nearest segment
+        best = 1e9
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            L2 = (x1 - x0) ** 2 + (y1 - y0) ** 2
+            f = 0 if L2 == 0 else max(0, min(1, ((x - x0) * (x1 - x0) + (y - y0) * (y1 - y0)) / L2))
+            best = min(best, math.hypot(x - x0 - f * (x1 - x0), y - y0 - f * (y1 - y0)))
+        dev.append(best)
+    n = len(along)
+    bad = sum(1 for a, c in zip(along, cross) if math.hypot(a, c) > 0.5)
+    lines.append(f"// summary: {bad} of {n} stops are more than 0.5 in from the target (by the odom). along the way: median {med(along):+.1f} in, worst {max(along, key=abs):+.1f} in. "
+                 f"across: median {med(cross):+.1f} in, worst {max(cross, key=abs):+.1f} in. the replay stayed within {med(dev):.1f} in (median) / {max(dev):.1f} in (worst) of the recorded path")
+    short, past, side = [a for a in along if a < -0.5], [a for a in along if a > 0.5], [c for c in cross if abs(c) > 0.5]
+    if not bad:
+        lines.append("// verdict: every stop is within 0.5 in of the target (by the odom)")
+    if short:
+        lines.append(f"// verdict: {len(short)} of {n} stops are SHORT, by {-sum(short) / len(short):.1f} in on average (worst {-min(short):.1f}). The odom exit conditions (default_constants in autons.cpp) let a stop"
+                     " end 1 in away after 90 ms, or 3 in away after 250 ms, so a shortfall up to 3 in is the code quitting early. Generate again with --tight (0.5 in / 1.5 in) and compare.")
+    if past:
+        lines.append(f"// verdict: {len(past)} of {n} stops go PAST the target, by {sum(past) / len(past):.1f} in on average (overshoot, or the odom reads low while driving: a tracking wheel slipping when it accelerates)")
+    if side:
+        lines.append(f"// verdict: {len(side)} of {n} stops are more than 0.5 in off to the side (worst {max(side, key=abs):+.1f} in): the heading while driving, or the path has a curve the code does not follow")
+    if wall_diff:
+        wm = med(wall_diff)
+        lines.append(f"// walls vs odom: the walls put it {wm:+.1f} in along the way from where the odom says it is. " + (
+            "the odom is off: a pod that drags or slips, the wheel diameter, or the heading. fix that before trusting any stop to 0.5 in." if abs(wm) > 0.7
+            else "they agree within 0.7 in, so the odom is fine and the stop error is the controller's."))
+    else:
+        lines.append("// no wall readings at the stops, so I can't tell a controller that quits early from an odom that is wrong. The wall sensors would; or tape-measure the real stop and compare.")
+    return lines
+
+
+def selftest():
+    import random
+    random.seed(1)
+    rows, t = [], 0
+
+    def add(x, y, th, lift, claw):
+        nonlocal t
+        rows.append([t, x + random.gauss(0, .15), y + random.gauss(0, .15), th + random.gauss(0, .3), lift, claw])
+        t += 50
+
+    for _ in range(20): add(0, 0, 0, 2, 0)                                  # standing at the start
+    for i in range(30): add(0, i, 0, 2, 0)                                  # drives forward 30 in to a pickup
+    for i in range(20): add(0, 30, 0, 2, 0)
+    for i in range(20): add(0, 30, 0, 2, 1)                                 # claw closes there
+    for i in range(20): add(0, 30, 0, 2 + i, 1)                             # then the lift goes up to 21
+    for i in range(30): add(0, 30 - i * 0.7, 0, 21, 1)                      # backs up 20 in (reverse)
+    for i in range(20): add(0, 10, 0, 21, 1)
+    for i in range(18): add(0, 10, i * 5, 21, 1)                            # turns in place to 90
+    for i in range(30): add(i * 0.8, 10, 90, 21, 1)                         # drives 24 in to the goal
+    for i in range(20): add(23.2, 10, 90, 21 - i, 1)                        # lowers
+    for i in range(20): add(23.2, 10, 90, 2, 0)                             # opens
+    for i in range(20): add(23.2, 10, 90, 2, 2)                             # spins a toggle (claw bit 0 stays 0, bit 1 = toggle)
+    for i in range(20): add(23.2, 10, 90, 2, 0)
+    code = convert(Rec(rows), "test_auton")
+    print(code)
+    assert code.count("pid_odom_set") == 3 and "ez::rev" in code, "should find 2 forward drives and 1 reverse"
+    assert "claw::grab(50)" in code and "claw::open()" in code
+    assert code.count("auton::flip_toggles()") == 1, "one toggle spin = one flip"
+    assert code.index("lift_after(4, 21") > code.index("claw::keep_closing()"), "the raise rides along with the next drive, after the grab"
+    assert "pid_turn_set(90_deg" in code or "pid_turn_set({" in code
+    assert ", 45}" in code, "the pickup is approached slowly"
+
+    # backs up, then drives forward in one go: two drives with a full stop between, not one wrong-way drive
+    vr, tt = [], 0
+    def vadd(y, claw=0):
+        nonlocal tt
+        vr.append([tt, 0, y, 0, 2, claw]); tt += 50
+    for _ in range(20): vadd(0)
+    for i in range(20): vadd(-i * 0.6)
+    for i in range(30): vadd(-12 + i * 0.6)
+    for _ in range(20): vadd(6)
+    vcode = convert(Rec(vr), "vee_test")
+    assert "ez::rev" in vcode and "ez::fwd" in vcode and "changes direction" in vcode, vcode
+
+    # field snapping: start at field (25.5, -10) facing up. the pickup at odom (0, 30) is field (25.5, 20): the pin at (23.62, 23.62) is 3.6 in ahead, 1.9 in to the side
+    st = (25.5, -10, 0)
+    assert all(abs(a - b) < 1e-9 for a, b in zip(from_field(st, *to_field(st, 3, 4, 0)[:2]), (3, 4)))
+    sys.argv.append("--snap")
+    snapped = convert(Rec(rows), "snap_test", start=st)
+    sys.argv.remove("--snap")
+    assert "pickup: pin at (23.62, 23.62)" in snapped and "-2_in, 30_in" in snapped, snapped
+    assert "no single field element" in snapped, "the open at no goal is kept as recorded"
+    # more readings: a second run 2 in to the right is averaged, one with different claw events is skipped
+    shifted = Rec([[r[0], r[1] + 2, r[2], r[3], r[4], r[5]] for r in rows])
+    other = Rec([[r[0], r[1], r[2], r[3], r[4], 0] for r in rows])
+    merged = convert(Rec(rows), "merge_test", extra=[shifted, other])
+    assert "2 run(s) averaged, 1 skipped" in merged and "up to 1.0 in" in merged, merged
+    # a few lost rows are filled, a long hole is not
+    got = {i: [i * 50, i, i, 0, 2, 0] for i in range(100)}
+    for i in (10, 11, 40):
+        del got[i]
+    assert fill_holes(got, 100, [10, 11, 40])[10][1] == 10
+    for i in range(50, 56):
+        del got[i]
+    assert fill_holes(got, 100, [10, 11, 40] + list(range(50, 56))) is None
+    # two prints in one capture file (the second one backwards, with holes in both) merge into one recording, and two recordings are two readings
+    import os, tempfile
+    def body(rid, i):
+        return f"D,{rid},{i},{i * 50},{i},{i * 2},0,200,0"
+    def line(rid, i):
+        return f"{body(rid, i)}*{fletcher16(body(rid, i)):04X}"
+    text = ""
+    for rid in (111, 222):
+        tot = sum(fletcher16(body(rid, i)) for i in range(60)) & 0xFFFF
+        text += f"REC_BEGIN,{rid},60\nSYNC\n" + "\n".join(line(rid, i) for i in range(60) if not (i % 7 == 0 and i % 5)) + f"\nREC_END,{rid},60,{tot}\n"
+        text += f"REC_BEGIN,{rid},60\n" + "\n".join(line(rid, i) for i in range(59, -1, -1) if i % 5) + f"\nREC_END,{rid},60,{tot}\n"
+    text += "garbage line\nD,333,1,2,3*00\n"
+    flipped = line(111, 3).replace(",150,", ",105,")   # two digits swapped: a plain sum would miss this
+    assert flipped != line(111, 3) and not line_ok(*flipped.rpartition("*")[::2]) and line_ok(body(111, 3), f"{sum(body(111, 3).encode()) & 0xFF:02X}")
+    fd, tmp = tempfile.mkstemp(suffix=".csv")
+    os.write(fd, text.encode()); os.close(fd)
+    import io, contextlib
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        recs = load(tmp)
+    os.remove(tmp)
+    assert len(recs) == 2 and recs[0].n == 60, "both prints merged, every row back, two readings"
+    assert buf.getvalue().count("verified: every row matches") == 2, buf.getvalue()
+    # the link test: speeds that lost rows are called out, the fastest clean one is named
+    lt = "".join(f"REC_BEGIN,{g},200\n" + "\n".join(line(g, i) for i in range(200 if g != 6 else 150)) + f"\nREC_END,{g},200,0\n" for g in (25, 12, 6, 1003))
+    fd, tmp = tempfile.mkstemp(suffix=".csv")
+    os.write(fd, lt.encode()); os.close(fd)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        linktest(tmp)
+    os.remove(tmp)
+    assert "LOST DATA" in buf.getvalue() and "fastest that lost nothing: 3 ms per row with blocking" in buf.getvalue(), buf.getvalue()
+    # wall sensors: readings made from a known pose give it back from a rough prior, and something blocking one sensor is ignored
+    sens = [(-3, -6, 180), (3, -6, 180), (-7, 0, 270)]
+    true = (-60.0, -50.0, 2.0)
+    r = [predict(s, true) for s in sens]
+    got, rms = solve_pose(sens, r, (-59.0, -49.5, 0.0))
+    assert all(abs(a - b) < 0.1 for a, b in zip(got, true)), got
+    got, rms = solve_pose(sens, [r[0], 40.0, r[2]], (-59.0, -49.5, 0.0))   # far from what the wall should read: ignored
+    assert abs(got[0] - true[0]) < 0.3 and abs(got[1] - true[1]) < 0.3, got
+    assert solve_pose(sens, [r[0], r[1] - 5.0, r[2]], (-59.0, -49.5, 0.0)) is None   # 5 in off: not ignored, but it disagrees with the others, so nothing is trusted
+    # the Brain's columns and S line load, the true start is found, the generated code asks the sensors, and a second run started 1 in off lines up
+    import re
+    mm = [round(v * 25.4) for v in r]
+    srows = [r6 + mm for r6 in rows]
+    rec = Rec(srows)
+    rec.sensors = sens
+    code = convert(rec, "sens_test", start=(-59.0, -49.5, 0.0))
+    assert "start measured with the wall sensors" in code and "align::start();" in code and "register it in auton_options" in code, code
+    m = re.search(r'sens_test, toggles::BLUE, \{(-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\}', code)
+    assert m and all(abs(float(a) - b) < tol for a, b, tol in zip(m.groups(), true, (0.15, 0.15, 0.5))), code   # the sensors read whole mm: 0.4 deg at 6 in apart
+    other_true = (-61.0, -50.0, 2.0)   # started 1 in to the left, so its odom is 1 in to the right of where the first run's is: the same spot, different numbers
+    rec2 = Rec([[r6[0], r6[1] + 1, *r6[2:]] + [round(predict(s, other_true) * 25.4) for s in sens] for r6 in rows])
+    rec2.sensors = sens
+    merged = convert(rec, "sens_merge", start=(-59.0, -49.5, 0.0), extra=[rec2])
+    assert "2 run(s) averaged" in merged and "disagree by up to 0.0 in" in merged or "disagree by up to 0.1 in" in merged, merged
+    lines = [f"S,77,{','.join(f'{int(a * 10)},{int(b * 10)},{int(c * 10)}' for a, b, c in sens)}"]
+    lines = [f"{lines[0]}*{fletcher16(lines[0]):04X}"]
+    lines += [(lambda b: f"{b}*{fletcher16(b):04X}")(f"D,77,{i},{i * 50},{i},{i * 2},0,200,0,{mm[0]},{mm[1]},{mm[2]}") for i in range(20)]
+    fd, tmp = tempfile.mkstemp(suffix=".csv")
+    os.write(fd, ("REC_BEGIN,77,20\n" + "\n".join(lines) + "\nREC_END,77,20,0\n").encode()); os.close(fd)
+    with contextlib.redirect_stdout(io.StringIO()):
+        loaded = load(tmp)[0]
+    os.remove(tmp)
+    assert loaded.sensors == sens and loaded.d[0] == mm, (loaded.sensors, loaded.d[0])
+    # replay check: a run that stops short is called out with how much, and the walls (when they have it) say whether the odom is right
+    T = {}
+    convert(Rec(rows), "cmp_test", targets=T)
+    short = Rec([[r6[0], r6[1], r6[2] * 0.9, *r6[3:]] for r6 in rows])   # 10% short everywhere: the pickup at y = 30 ends at 27
+    rep = "\n".join(compare(T, short))
+    assert "3.0 in SHORT" in rep and "1 of 3 stops are SHORT, by 3.0 in" in rep and "--tight" in rep and "3 of 3 stops are more than 0.5" in rep, rep
+    assert "walls vs odom" not in rep and "no wall readings" in rep, rep
+    exact = "\n".join(compare(T, Rec(rows)))
+    assert "every stop is within 0.5 in" in exact, exact
+    # start from the grabs: a robot that really started at `true` and grabbed three pins (claw at its center), found from a start 5 in and 4 deg off
+    true = (61.0, 9.0, 270.0)
+    stops = [(A_, A_), (B_, B_), (A_, 0.0)]
+    rows, t = [], 0
+    for fx, fy in stops:   # robot-frame position of each pin, then 12 rows holding it with the grip bit up
+        h = math.radians(true[2])
+        dx, dy = fx - true[0], fy - true[1]
+        rx, ry = dx * math.cos(h) - dy * math.sin(h), dx * math.sin(h) + dy * math.cos(h)
+        for k in range(60):
+            rows.append([t * 50, rx, ry, 0.0, 5, 0 if k < 24 else 1 | 4])
+            t += 1
+    G = Rec(rows)
+    assert len(grip_rows(G)) == 3, grip_rows(G)
+    got, note = infer_start(G, (true[0] + 4.0, true[1] - 3.0, true[2] + 4.0), (0.0, 0.0))
+    assert got and math.hypot(got[0] - true[0], got[1] - true[1]) < 1.0 and abs(got[2] - true[2]) < 1.5, (got, note)
+    assert infer_start(Rec(rows[:60]), true, (0.0, 0.0))[0] is None   # one grab is not enough
+    print("selftest ok")
+
+
+if __name__ == "__main__":
+    if "--selftest" in sys.argv:
+        selftest()
+        sys.exit()
+    argv = sys.argv[1:]
+    if "--linktest" in argv:
+        linktest([a for a in argv if not a.startswith("--")][0])
+        sys.exit()
+    FORCE = "--force" in argv
+    speed, start = 110, None
+
+    def option(flag, n):   # takes the flag and its n values out of argv
+        i = argv.index(flag)
+        vals = argv[i + 1:i + 1 + n]
+        del argv[i:i + 1 + n]
+        return vals
+    if "--max-speed" in argv:
+        speed = int(option("--max-speed", 1)[0])
+    if "--start" in argv:   # field x, y (inches from the field center, +x right, +y up) and the direction the robot faces
+        sx, sy, sd = option("--start", 3)
+        start = (float(sx), float(sy), {"up": 0, "right": 90, "down": 180, "left": 270}.get(sd.lower()) if sd.lower() in ("up", "right", "down", "left") else float(sd))
+    if "--claw" in argv:   # where the claw closes with the lift low, in inches right / forward of the odom center
+        CLAW_LOW = tuple(float(v) for v in option("--claw", 2))
+    if "--jerry" in argv:   # positions from a path.jerryio.com export. its start is the start
+        JERRY, jh = load_jerry(option("--jerry", 1)[0])
+        start = start or (JERRY[0][0], JERRY[0][1], float(jh))   # --start wins: where the robot REALLY starts decides where every drawn point lands
+    last_only = "--last" in argv
+    args = [a for a in argv if not a.startswith("--")]
+    files = [a for a in args if Path(a).suffix == ".csv"]
+    names = [a for a in args if a not in files]
+    if not files:
+        sys.exit(__doc__)
+    runs = [r for f in files for r in load(f)]   # every complete recording in every file is one reading of the same auton
+    replays = [r for r in runs if r.replay]      # the robot's own logs of running the code: not readings, they are checked against it
+    runs = [r for r in runs if not r.replay]
+    if not runs:
+        sys.exit("only replay logs in those files: give the recording file(s) it was made from too (the code is rebuilt from them and the replay is checked against it)")
+    if last_only:
+        runs = runs[-1:]
+    targets = {}
+    code = convert(runs[-1], names[0] if names else "recorded_auton", speed, start, runs[:-1], targets, "--tight" in argv)
+    print(code)
+    if replays:
+        print("\n".join(compare(targets, replays[-1])))
+    out_path = Path(files[0]).with_suffix(".cpp")
+    out_path.write_text(code)
+    print(f"// also saved to {out_path}")
