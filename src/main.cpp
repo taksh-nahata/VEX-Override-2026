@@ -46,12 +46,9 @@ void run_selected_auton() {
 }
 
 void cycle_auton_selection() {
-  int step = 0;
   bool chord = master.get_digital(pros::E_CONTROLLER_DIGITAL_LEFT) && master.get_digital(pros::E_CONTROLLER_DIGITAL_RIGHT);   // LEFT+RIGHT is the lift-limit macro, not a selection
-  if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_LEFT)) step = -1;
-  if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_RIGHT)) step = 1;
-  if (step == 0 || chord) return;
-  auton_index = (auton_index + step + AUTON_COUNT) % AUTON_COUNT;
+  if (!master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_RIGHT) || chord) return;   // RIGHT: next auton (LEFT is the recorder now)
+  auton_index = (auton_index + 1) % AUTON_COUNT;
   master.print(0, 0, "%-15s", auton_options[auton_index].name);  // controller line is 15 chars
 }
 
@@ -223,13 +220,17 @@ void opcontrol() {
       master.print(2, 0, "AUTON %.1f s %s", secs, secs > 15 ? "TOO LONG" : "ok");   // a match stops it at 15 s, a test at home does not
     }
 
-    // Y: start / stop recording the robot's path (printed over USB when you stop, tools/path_to_auton.py turns it into auton code)
-    static bool rec_was = false, rec_rumble = false, rec_text = false;
+    // LEFT: start / stop recording the robot's path (printed over USB when you stop, tools/path_to_auton.py turns it into auton code).
+    // it counts when LEFT is let go, and not if RIGHT was pressed in the meantime (LEFT + RIGHT is the lift-limit macro)
+    static bool rec_was = false, rec_rumble = false, rec_text = false, left_was = false, left_chord = false;
     static std::uint32_t rec_at = 0;
-    if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_Y)) {
-      if (master.get_digital(pros::E_CONTROLLER_DIGITAL_LEFT)) recorder::resend();   // LEFT + Y: print the last recording again
-      else recorder::toggle();
+    bool left_now = master.get_digital(pros::E_CONTROLLER_DIGITAL_LEFT);
+    if (left_now && master.get_digital(pros::E_CONTROLLER_DIGITAL_RIGHT)) left_chord = true;
+    if (left_was && !left_now) {
+      if (!left_chord) recorder::toggle();
+      left_chord = false;
     }
+    left_was = left_now;
     if (recorder::recording() != rec_was) {
       rec_was = recorder::recording();
       rec_rumble = rec_text = true;
@@ -272,6 +273,11 @@ void opcontrol() {
     }
 
     if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_X)) {
+      lift::go_to_height(6.5);
+      claw::close();
+    }
+
+    if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_Y)) {
       lift::go_to_extract_pin();
       claw::close();
     }
@@ -279,7 +285,7 @@ void opcontrol() {
     bool lift_up = master.get_digital(pros::E_CONTROLLER_DIGITAL_R1);
     bool lift_down = !lift_up && master.get_digital(pros::E_CONTROLLER_DIGITAL_R2);   // by hand, not a preset
     if (lift_up) lift::update(127);
-    else if (lift_down) lift::update(-76);   // R2 lowers at 60% speed. the presets (A, B, X) still go down at full speed
+    else if (lift_down) lift::update(-76);   // R2 lowers at 60% speed. the presets (A, B, X, Y) still go down at full speed
     else lift::update(0);
 
     pros::delay(ez::util::DELAY_TIME);
