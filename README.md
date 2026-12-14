@@ -71,7 +71,7 @@ Post in the software channel: what you tested, the auton name, what you expected
 | Button | What it does |
 |---|---|
 | Sticks | Drive |
-| R1 / R2 | Lift up / down (R2 is half speed) |
+| R1 / R2 | Lift up / down (R2 is about 65% speed) |
 | L1 | Open / close the claw |
 | L2 | Spin both toggle motors to red |
 | UP (hold) | Spin the right toggle by hand |

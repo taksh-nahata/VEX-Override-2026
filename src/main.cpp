@@ -279,7 +279,7 @@ void opcontrol() {
     bool lift_up = master.get_digital(pros::E_CONTROLLER_DIGITAL_R1);
     bool lift_down = !lift_up && master.get_digital(pros::E_CONTROLLER_DIGITAL_R2);   // by hand, not a preset
     if (lift_up) lift::update(127);
-    else if (lift_down) lift::update(-64);   // R2 lowers at half speed. the presets (A, B, X) still go down at full speed
+    else if (lift_down) lift::update(-83);   // R2 lowers at about 65% speed. the presets (A, B, X) still go down at full speed
     else lift::update(0);
 
     pros::delay(ez::util::DELAY_TIME);
