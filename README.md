@@ -75,8 +75,8 @@ Post in the software channel: what you tested, the auton name, what you expected
 | L1 | Open / close the claw |
 | L2 | Spin both toggle motors to red |
 | UP (hold) | Spin the right toggle by hand |
-| A / B / Y | Lift to cup+pin / pin / extract pin heights (claw closes) |
-| X | Lift to 6.5 in (claw closes) |
+| A / B / X | Lift to cup+pin / pin / extract pin heights (claw closes) |
+| Y | Lift to 6.5 in (claw closes) |
 | LEFT / RIGHT | Pick the auton |
 | DOWN | Run the picked auton (not at comps) |
 | R1 + R2 together | Start / stop recording the path (and show the map) |

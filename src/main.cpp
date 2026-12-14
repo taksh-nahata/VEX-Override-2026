@@ -274,12 +274,12 @@ void opcontrol() {
       claw::close();
     }
 
-    if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_X)) {
+    if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_Y)) {
       lift::go_to_height(6.5);
       claw::close();
     }
 
-    if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_Y)) {
+    if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_X)) {
       lift::go_to_extract_pin();
       claw::close();
     }
