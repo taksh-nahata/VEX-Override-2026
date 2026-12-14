@@ -12,7 +12,7 @@ void move_to(double inches, int timeout_ms = 1500, double near_in = 0);  // for 
 void go_async(double inches);      // for autons: starts going to the height and returns right away (the drive doesn't wait for the lift)
 void go_to_cup_and_pin();          // button A
 void go_to_pin();                  // button B
-void go_to_extract_pin();          // button X
+void go_to_extract_pin();          // button X (6.5 in)
 bool is_homing();                  // true while going to a height
 
 void toggle_limits();   // turns the top/bottom/floor limits off, or back on

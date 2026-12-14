@@ -223,11 +223,11 @@ void opcontrol() {
       master.print(2, 0, "AUTON %.1f s %s", secs, secs > 15 ? "TOO LONG" : "ok");   // a match stops it at 15 s, a test at home does not
     }
 
-    // X: start / stop recording the robot's path (printed over USB when you stop, tools/path_to_auton.py turns it into auton code)
+    // Y: start / stop recording the robot's path (printed over USB when you stop, tools/path_to_auton.py turns it into auton code)
     static bool rec_was = false, rec_rumble = false, rec_text = false;
     static std::uint32_t rec_at = 0;
-    if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_X)) {
-      if (master.get_digital(pros::E_CONTROLLER_DIGITAL_LEFT)) recorder::resend();   // LEFT + X: print the last recording again
+    if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_Y)) {
+      if (master.get_digital(pros::E_CONTROLLER_DIGITAL_LEFT)) recorder::resend();   // LEFT + Y: print the last recording again
       else recorder::toggle();
     }
     if (recorder::recording() != rec_was) {
@@ -271,7 +271,7 @@ void opcontrol() {
       claw::close();
     }
 
-    if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_Y)) {
+    if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_X)) {
       lift::go_to_extract_pin();
       claw::close();
     }
@@ -279,7 +279,7 @@ void opcontrol() {
     bool lift_up = master.get_digital(pros::E_CONTROLLER_DIGITAL_R1);
     bool lift_down = !lift_up && master.get_digital(pros::E_CONTROLLER_DIGITAL_R2);   // by hand, not a preset
     if (lift_up) lift::update(127);
-    else if (lift_down) lift::update(-83);   // R2 lowers at about 65% speed. the presets (A, B, X) still go down at full speed
+    else if (lift_down) lift::update(-76);   // R2 lowers at 60% speed. the presets (A, B, X) still go down at full speed
     else lift::update(0);
 
     pros::delay(ez::util::DELAY_TIME);

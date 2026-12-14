@@ -34,12 +34,12 @@ If the build says "command not found" or the toolchain is missing, restart VS Co
 ### 4. Drive it
 Controls are in the table at the bottom of this page. The Brain screen shows the robot status.
 
-### 5. Test the map (see where the robot thinks it is)
+### 5. Test the Y map (see where the robot thinks it is)
 This shows the field on the Brain screen with the robot moving on it.
 1. Put the robot at the auton start spot. On the controller press LEFT or RIGHT until the screen shows the auton you want (for a test use **Second auton**).
-2. Press **X**. The controller buzzes once, long, and the Brain screen switches to the field map.
+2. Press **Y**. The controller buzzes once, long, and the Brain screen switches to the field map.
 3. Push or drive the robot around. The robot outline and its trail move on the map. Stop for about 1 second at every pin pickup and every goal.
-4. Press **X** again. The controller buzzes twice, short. The map stays up, waiting to be printed.
+4. Press **Y** again. The controller buzzes twice, short. The map stays up, waiting to be printed.
 5. Look at the map: is the robot where it really is on the field? Note what is wrong (off by how many inches, wrong direction).
 
 ### 6. Save a recording to the computer (so it can become auton code)
@@ -48,7 +48,7 @@ This shows the field on the Brain screen with the robot moving on it.
    ```
    pros terminal --output rec.csv
    ```
-3. Do step 5 (press X, move the robot, press X).
+3. Do step 5 (press Y, move the robot, press Y).
 4. **Tap the Brain screen.** The recording prints to the terminal (takes a few seconds). Wait for it to stop, then press Ctrl+C to close.
 5. Turn it into code:
    ```
@@ -56,7 +56,7 @@ This shows the field on the Brain screen with the robot moving on it.
    ```
    (Mac: `python3 tools/path_to_auton.py ...`)
    (`--start X Y direction` is where the robot started on the field, in inches from the field center. `270` is facing left.) It prints code lines. Send them to Taksh in the software chat, do not paste them into the project yourself.
-6. LEFT + X prints the last recording again if you missed it.
+6. LEFT + Y prints the last recording again if you missed it.
 
 ### 7. Test an auton at home
 1. Put the robot on its start spot, pick the auton with LEFT / RIGHT.
@@ -71,15 +71,15 @@ Post in the software channel: what you tested, the auton name, what you expected
 | Button | What it does |
 |---|---|
 | Sticks | Drive |
-| R1 / R2 | Lift up / down (R2 is about 65% speed) |
+| R1 / R2 | Lift up / down (R2 is 60% speed) |
 | L1 | Open / close the claw |
 | L2 | Spin both toggle motors to red |
 | UP (hold) | Spin the right toggle by hand |
-| A / B / Y | Lift to cup+pin / pin / extract pin heights |
+| A / B / X | Lift to cup+pin / pin / extract pin (6.5 in) heights |
 | LEFT / RIGHT | Pick the auton |
 | DOWN | Run the picked auton (not at comps) |
-| X | Start / stop recording the path (and show the map) |
-| LEFT + X | Print the last recording again |
+| Y | Start / stop recording the path (and show the map) |
+| LEFT + Y | Print the last recording again |
 | LEFT + RIGHT together | Lift limits off / on |
 
 ## Files

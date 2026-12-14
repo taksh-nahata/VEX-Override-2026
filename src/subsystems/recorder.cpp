@@ -6,8 +6,8 @@
 namespace recorder {
 
 // records the robot while you push or drive it through an auton: 20 times a second it stores the odom pose, the lift height and the claw
-// state in memory (up to 6 minutes). the data stays in memory after you press X to stop, and it is printed over USB as CSV between
-// REC_BEGIN,<rows> and REC_END,<rows> when you TAP THE BRAIN SCREEN (or hold LEFT and press X). as many times as you want.
+// state in memory (up to 6 minutes). the data stays in memory after you press Y to stop, and it is printed over USB as CSV between
+// REC_BEGIN,<rows> and REC_END,<rows> when you TAP THE BRAIN SCREEN (or hold LEFT and press Y). as many times as you want.
 // so: start  pros terminal --output rec.csv  FIRST (a terminal that starts late misses the beginning), then tap the brain screen.
 // the terminal can use the controller's USB port: the Brain keeps running while the controller is on the download channel, but the
 // controller can't drive the robot until the terminal is closed.

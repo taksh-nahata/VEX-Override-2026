@@ -241,7 +241,7 @@ void move_to(double inches, int timeout_ms, double near_in) {
 
 void go_to_cup_and_pin() { go_to_height(1.65); }
 void go_to_pin() { go_to_height(2.6); }
-void go_to_extract_pin() { go_to_height(5.9); }
+void go_to_extract_pin() { go_to_height(6.5); }
 
 void update(int stick) {
   int mm = claw_distance.get();
