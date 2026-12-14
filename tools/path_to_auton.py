@@ -16,8 +16,8 @@ More readings: record the same auton several times and tap the brain screen afte
 they are averaged key point by key point (--last uses only the newest). The Brain prints each recording twice, and a few lost rows are filled in.
 
 Recording: run  pros terminal --output rec.csv  on the computer (the controller's USB port works, so the robot can roam free). Put the robot
-at the start pose, press LEFT on the controller, push or drive it through the auton, and pause about 1 second at every important point
-(a goal, a pickup, a spot where it has to face a certain way). Press LEFT again: the data is printed to the terminal. Close the terminal. Claw and lift actions
+at the start pose, press R1 + R2 together on the controller, push or drive it through the auton, and pause about 1 second at every important point
+(a goal, a pickup, a spot where it has to face a certain way). Press R1 + R2 again: the data is printed to the terminal. Close the terminal. Claw and lift actions
 count as key points by themselves. Everything between key points is filtered into a few waypoints, so the wobble of pushing it by hand
 does not matter.
 """

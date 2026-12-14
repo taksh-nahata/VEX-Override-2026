@@ -36,10 +36,10 @@ Controls are in the table at the bottom of this page. The Brain screen shows the
 
 ### 5. Test the map (see where the robot thinks it is)
 This shows the field on the Brain screen with the robot moving on it.
-1. Put the robot at the auton start spot. On the controller press RIGHT until the screen shows the auton you want (for a test use **Second auton**).
-2. Press **LEFT**. The controller buzzes once, long, and the Brain screen switches to the field map.
+1. Put the robot at the auton start spot. On the controller press LEFT or RIGHT until the screen shows the auton you want (for a test use **Second auton**).
+2. Press **R1 and R2 together**. The controller buzzes once, long, and the Brain screen switches to the field map.
 3. Push or drive the robot around. The robot outline and its trail move on the map. Stop for about 1 second at every pin pickup and every goal.
-4. Press **LEFT** again. The controller buzzes twice, short. The map stays up, waiting to be printed.
+4. Press **R1 and R2 together** again. The controller buzzes twice, short. The map stays up, waiting to be printed.
 5. Look at the map: is the robot where it really is on the field? Note what is wrong (off by how many inches, wrong direction).
 
 ### 6. Save a recording to the computer (so it can become auton code)
@@ -48,7 +48,7 @@ This shows the field on the Brain screen with the robot moving on it.
    ```
    pros terminal --output rec.csv
    ```
-3. Do step 5 (press LEFT, move the robot, press LEFT).
+3. Do step 5 (press R1 + R2, move the robot, press R1 + R2).
 4. **Tap the Brain screen.** The recording prints to the terminal (takes a few seconds). Wait for it to stop, then press Ctrl+C to close.
 5. Turn it into code:
    ```
@@ -56,10 +56,10 @@ This shows the field on the Brain screen with the robot moving on it.
    ```
    (Mac: `python3 tools/path_to_auton.py ...`)
    (`--start X Y direction` is where the robot started on the field, in inches from the field center. `270` is facing left.) It prints code lines. Send them to Taksh in the software chat, do not paste them into the project yourself.
-6. Tap the Brain screen again to print the last recording again if you missed it.
+6. Holding LEFT while you press R1 + R2 prints the last recording again if you missed it.
 
 ### 7. Test an auton at home
-1. Put the robot on its start spot, pick the auton with RIGHT.
+1. Put the robot on its start spot, pick the auton with LEFT / RIGHT.
 2. Press **DOWN** (it only works when not plugged into a field).
 3. The controller shows "AUTON x.x s ok". A match stops at 15 s, so "TOO LONG" means it needs trimming.
 4. Measure how far off the robot ended from where it should be and tell Taksh the number in inches.
@@ -77,9 +77,10 @@ Post in the software channel: what you tested, the auton name, what you expected
 | UP (hold) | Spin the right toggle by hand |
 | A / B / Y | Lift to cup+pin / pin / extract pin heights (claw closes) |
 | X | Lift to 6.5 in (claw closes) |
-| RIGHT | Pick the next auton |
+| LEFT / RIGHT | Pick the auton |
 | DOWN | Run the picked auton (not at comps) |
-| LEFT | Start / stop recording the path (and show the map) |
+| R1 + R2 together | Start / stop recording the path (and show the map) |
+| LEFT + R1 + R2 | Print the last recording again |
 | LEFT + RIGHT together | Lift limits off / on |
 
 ## Files
