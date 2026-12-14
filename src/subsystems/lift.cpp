@@ -112,7 +112,10 @@ int contact_filter(int voltage) {
 // stopping after the last move() call (an auton stops calling update() once a height is reached)
 constexpr double ACCEL_PER_MS = 1.0;    // 0 to full power in about 125 ms
 constexpr double DECEL_PER_MS = 2.5;    // full power to 0 in about 50 ms (stopping is quicker so it doesn't coast past things)
-constexpr int REVERSE_PAUSE_MS = 80;    // rests at 0 this long before going the other way
+constexpr double REVERSE_DECEL_PER_MS = 0.5;   // turning around (R1 then R2, or up then a preset below): slows down over ~250 ms instead of 50, so the gears don't skip
+constexpr int REVERSE_PAUSE_MS = 80;    // rests at 0 at least this long before going the other way
+constexpr double REVERSE_SETTLE_DPS = 15;   // ...and until the lift is nearly stopped (deg/s)
+constexpr int REVERSE_MAX_MS = 300;     // but never waits longer than this (gravity can keep a coasting lift moving)
 constexpr int STALE_MS = 100;           // nobody called move() for this long: treat it as "stop"
 volatile int want = 0;                  // the power move() asked for, after the contact stop and the limits
 volatile std::uint32_t want_at = 0;
@@ -138,25 +141,36 @@ void move(int voltage) {
 void start_ramp_task() {
   static pros::Task ramp([] {
     double cmd = 0;   // the power actually being sent
-    std::uint32_t last = pros::millis(), reverse_until = 0;
+    std::uint32_t last = pros::millis(), reverse_until = 0, reverse_min = 0;
     int stopped_dir = 0;
     while (true) {
       std::uint32_t now = pros::millis();
       double dt = std::min<double>(now - last, 50);
       last = now;
       int target = pros::millis() - want_at > (std::uint32_t)STALE_MS ? 0 : want;
-      if (cmd != 0 && target != 0 && sgn(target) != sgn(cmd)) target = 0;   // turning around: slow down to 0 first
-      if (cmd == 0 && target != 0 && sgn(target) != stopped_dir && now < reverse_until) target = 0;   // and rest there
-      double rate = std::fabs(target) > std::fabs(cmd) ? ACCEL_PER_MS : DECEL_PER_MS;
+      int dir = sgn(cmd);
+      bool turn1 = cmd != 0 && target != 0 && sgn(target) != dir;   // turning around: slow down to 0 first, gently
+      std::int32_t v = rotation.get_velocity();
+      bool moving = v != PROS_ERR && std::abs(v) / 100.0 > REVERSE_SETTLE_DPS;
+      bool turn2 = cmd == 0 && target != 0 && sgn(target) != stopped_dir && now < reverse_until && (now < reverse_min || moving);   // and rest there until it has nearly stopped
+      bool turning = turn1 || turn2;
+      if (turning) target = 0;
+      double rate = std::fabs(target) > std::fabs(cmd) ? ACCEL_PER_MS : turn1 ? REVERSE_DECEL_PER_MS : DECEL_PER_MS;
       double prev = cmd;
       cmd += std::clamp(target - cmd, -rate * dt, rate * dt);
       if (std::fabs(cmd) < 1) cmd = 0;
-      if (cmd == 0 && prev != 0) { stopped_dir = sgn(prev); reverse_until = now + REVERSE_PAUSE_MS; }
+      if (cmd == 0 && prev != 0) { stopped_dir = sgn(prev); reverse_until = now + REVERSE_MAX_MS; reverse_min = now + REVERSE_PAUSE_MS; }
+      bool coast = cmd == 0 && turning && (turn1 ? dir : stopped_dir) > 0;   // turning around from going UP: let it coast (hold brake at speed is what skips the gears)
       if (limits_on && cmd != 0 && raw_angle() <= 360) {   // never past an end, whatever the ramp says
         double pos = position();
         if ((cmd > 0 ? LIFT_MAX_DEG - pos : pos - LIFT_MIN_DEG) <= 0) cmd = 0;
       }
-      if (cmd == 0) {  // stopped: lock where it is (hold brake) until something moves it
+      if (coast) {
+        motor.set_brake_mode(pros::E_MOTOR_BRAKE_COAST);
+        motor_2.set_brake_mode(pros::E_MOTOR_BRAKE_COAST);
+        motor.move(0);
+        motor_2.move(0);
+      } else if (cmd == 0) {  // stopped: lock where it is (hold brake) until something moves it
         motor.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
         motor_2.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
         motor.brake();
