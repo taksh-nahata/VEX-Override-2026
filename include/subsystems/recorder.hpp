@@ -3,8 +3,8 @@
 namespace recorder {
 
 void initialize();   // starts the logging task
-void toggle();       // button Y: starts / stops a recording
-void resend();       // LEFT + Y: prints the last recording over USB again (tapping the brain screen does the same)
+void toggle();       // button X: starts / stops a recording
+void resend();       // LEFT + X: prints the last recording over USB again (tapping the brain screen does the same)
 void replay_begin();   // a generated auton started: records the robot's own run (not if a recording is still waiting to be printed)
 void replay_end();     // the auton is over
 bool replaying();      // recording an auton run right now

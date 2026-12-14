@@ -6,7 +6,7 @@ enum Color { RED, BLUE };
 
 void initialize();
 void run();         // L2: both toggle motors run forward until their color sensor sees the target color. Press again to stop
-void next_color();  // X: red <-> blue
+void next_color();  // (not on a button now): red <-> blue
 void spin_right(bool on);  // UP held: turns only the right toggle motor forward, by hand
 void set_color(Color color);
 
