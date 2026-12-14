@@ -15,7 +15,7 @@ Robot code for team 20000Z. PROS 4 + EZ-Template. **Start with the TEST GUIDE be
 Open a terminal in VS Code (Terminal menu, New Terminal) and paste:
 
 ```
-git clone -b ez4 https://github.com/taksh-nahata/VEX-Override-2026.git teamblueVEX-ez4
+git clone https://github.com/taksh-nahata/VEX-Override-2026.git teamblueVEX-ez4
 ```
 
 Then File, Open Folder, pick `teamblueVEX-ez4`. (To get new changes later, open a terminal in that folder and run `git pull`.)
