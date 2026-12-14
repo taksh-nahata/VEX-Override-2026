@@ -6,10 +6,14 @@ Robot code for team 20000Z. PROS 4 + EZ-Template. **Start with the TEST GUIDE be
 
 ### 1. Install (once)
 1. Install **VS Code**: https://code.visualstudio.com
-2. Install **Git**: https://git-scm.com/download/win (click Next on everything).
-3. In VS Code, open Extensions (the 4 squares on the left), search **PROS**, install the one by *Purdue SIGBots*.
+2. Install **Git**.
+   - Windows: https://git-scm.com/download/win (click Next on everything).
+   - Mac: open the Terminal app (press Cmd+Space, type Terminal) and run `git --version`. If it offers to install the developer tools, click Install and wait.
+3. In VS Code, open Extensions (the 4 squares on the left, or Cmd+Shift+X on Mac / Ctrl+Shift+X on Windows), search **PROS**, install the one by *Purdue SIGBots*.
 4. Click the PROS icon (left bar). The first time, it downloads the toolchain by itself. Wait until it says it is done (a few minutes).
-5. Also install **Python** from https://www.python.org (tick "Add python to PATH"). Only needed to turn recordings into code.
+5. Also install **Python 3** from https://www.python.org (Windows: tick "Add python to PATH"). Only needed to turn recordings into code.
+
+**Mac note:** everywhere below, use `python3` instead of `python`. Use **Control+C** (not Cmd) to stop a running terminal command. If VS Code says it can't find `pros` after step 4, quit VS Code completely (Cmd+Q) and reopen it.
 
 ### 2. Get the code (once)
 Open a terminal in VS Code (Terminal menu, New Terminal) and paste:
@@ -18,7 +22,7 @@ Open a terminal in VS Code (Terminal menu, New Terminal) and paste:
 git clone https://github.com/taksh-nahata/VEX-Override-2026.git teamblueVEX-ez4
 ```
 
-Then File, Open Folder, pick `teamblueVEX-ez4`. (To get new changes later, open a terminal in that folder and run `git pull`.)
+Then File, Open Folder, pick `teamblueVEX-ez4`. (Mac: it is in your home folder, or wherever your terminal was when you ran the command.) (To get new changes later, open a terminal in that folder and run `git pull`.)
 
 ### 3. Put it on the robot
 1. Plug the V5 Brain into the computer with the USB cable. Turn the Brain on.
@@ -50,6 +54,7 @@ This shows the field on the Brain screen with the robot moving on it.
    ```
    python tools/path_to_auton.py rec.csv my_auton --start 61.95 8.25 270
    ```
+   (Mac: `python3 tools/path_to_auton.py ...`)
    (`--start X Y direction` is where the robot started on the field, in inches from the field center. `270` is facing left.) It prints code lines. Send them to Taksh in the software chat, do not paste them into the project yourself.
 6. LEFT + Y prints the last recording again if you missed it.
 
