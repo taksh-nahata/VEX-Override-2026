@@ -17,7 +17,10 @@ they are averaged key point by key point (--last uses only the newest). The Brai
 
 Recording: run  pros terminal --output rec.csv  on the computer (the controller's USB port works, so the robot can roam free). Put the robot
 at the start pose, press R1 + R2 together on the controller, push or drive it through the auton, and pause about 1 second at every important point
-(a goal, a pickup, a spot where it has to face a certain way). Press R1 + R2 again: the data is printed to the terminal. Close the terminal. Claw and lift actions
+(a goal, a pickup, a spot where it has to face a certain way). WALL SENSORS: people stand next to the robot while it is pushed, so while recording the sensors log nothing by themselves. At the START (before you push) press DOWN
+and step away: 1 s later the sensors are read for half a second, then the controller buzzes twice. That reading is the true start. Press DOWN again at any key point near
+a wall: the converter prints what the walls say about the odom there (// mark lines), the real measurement of the odom drift.
+Press R1 + R2 again: the data is printed to the terminal. Close the terminal. Claw and lift actions
 count as key points by themselves. Everything between key points is filtered into a few waypoints, so the wobble of pushing it by hand
 does not matter.
 """
@@ -27,9 +30,9 @@ import sys
 from pathlib import Path
 
 DWELL_S = 0.6                 # standing still this long makes a key point
-STILL_V, STILL_W = 4.0, 10.0  # in/s and deg/s under which the robot counts as standing still
+STILL_R, STILL_DEG, STILL_MERGE_IN = 1.0, 4.0, 1.5   # in / deg: staying inside this for DWELL_S = standing still; two pauses this close and under 2 s apart are one
 TURN_MIN = 15                 # degrees of turning in place that count as a turn
-RDP_EPS = 2.0                 # in: wiggle in the path smaller than this is thrown away
+RDP_EPS = 1.0                 # in: wiggle in the path smaller than this is thrown away (fidelity.py: 2.0 let the code stray 1.8 in from the path you pushed)
 HEADING_MIN = 12              # degrees: an end heading further than this from the travel direction becomes a boomerang end
 SLOW_DIST, SLOW_SPEED = 6.0, 45   # a pickup is approached fast, then the last SLOW_DIST inches at SLOW_SPEED
 SCORE_SPEED = 90              # speed into a goal
@@ -42,7 +45,7 @@ def wrap(a):
     return (a + 180) % 360 - 180
 
 
-def num(v, step=0.5):
+def num(v, step=0.1):
     s = f"{round(v / step) * step:.1f}".rstrip("0").rstrip(".")
     return "0" if s in ("", "-0") else s
 
@@ -67,6 +70,7 @@ class Rec:
         self.claw = [int(r[5]) & 1 for r in rows]          # bit 0: claw closed
         self.tog = [(int(r[5]) >> 1) & 1 for r in rows]    # bit 1: a toggle is spinning (newer firmware)
         self.grip = [(int(r[5]) >> 2) & 1 for r in rows]   # bit 2: the claw closed ON something (its motor current spiked), not on air (newer firmware)
+        self.mark = [(int(r[5]) >> 3) & 1 for r in rows]   # bit 3: a deliberate wall sensor reading (DOWN while recording). once a recording has any, the sensors are only trusted on those rows
         self.d = [[int(v) for v in r[6:]] for r in rows]   # the wall distance sensors in mm (-1 = nothing); empty with the older firmware
         self.sensors = None                                # where they sit on the robot: [(x, y, deg)], printed by the Brain
         self.replay = False                                # True: the robot's own log of an auton run, not a recording you pushed around
@@ -278,21 +282,19 @@ def load_plain(path):   # the older print format: plain CSV rows
 
 
 def still_runs(R):
+    """Standing still = the robot stays inside STILL_R inches and STILL_DEG degrees of where the pause began for DWELL_S. (A speed threshold missed
+    slow pushing: 13 in at 2 in/s counted as one long pause and the drive vanished from the code.) Pauses that are a nudge apart are one pause."""
     n = R.n
-    flags = []
-    for i in range(n):
-        a, b = max(0, i - 1), min(n - 1, i + 1)
-        dt = (R.t[b] - R.t[a]) or 1e-3
-        v = math.hypot(R.x[b] - R.x[a], R.y[b] - R.y[a]) / dt
-        w = abs(R.th[b] - R.th[a]) / dt
-        flags.append(v < STILL_V and w < STILL_W)
     runs, i = [], 0
     while i < n:
-        if flags[i]:
-            j = i
-            while j + 1 < n and flags[j + 1]:
-                j += 1
-            if R.t[j] - R.t[i] >= DWELL_S or i == 0 or j == n - 1:
+        j = i
+        while j + 1 < n and R.dist(j + 1, i) <= STILL_R and abs(R.th[j + 1] - R.th[i]) <= STILL_DEG:
+            j += 1
+        if R.t[j] - R.t[i] >= DWELL_S or i == 0 or j == n - 1:
+            if runs and math.hypot(R.x[i] - R.x[runs[-1][1]], R.y[i] - R.y[runs[-1][1]]) <= STILL_MERGE_IN and abs(R.th[i] - R.th[runs[-1][1]]) <= 2 * STILL_DEG \
+                    and R.t[i] - R.t[runs[-1][1]] < 2.0:
+                runs[-1] = (runs[-1][0], j)
+            else:
                 runs.append((i, j))
             i = j + 1
         else:
@@ -454,16 +456,45 @@ def solve_pose(sensors, r, prior, circles=(), gate=None, max_use=None):
     return (tuple(p), rms) if rms < RMS_OK else None
 
 
-def true_start(R, prior):
-    """Where the recording really started, from the wall sensors in its first rows. Returns (pose, note); pose is None if it can't be told."""
-    if not R.sensors or not R.d or not R.d[0] or all(v < 0 for row in R.d for v in row):   # no sensors fitted: every reading is -1
-        return None, "no wall sensor data in the recording"
-    k = next((i for i in range(R.n) if R.dist(i, 0) > 0.5 or abs(R.th[i] - R.th[0]) > 2), R.n)   # the rows before it started moving
-    rows = R.d[:max(3, min(k, 20))]
+def mark_groups(R):
+    """[(first row, last row)] of every sensor mark (a deliberate reading, DOWN on the controller while recording)."""
+    out, i = [], 0
+    while i < R.n:
+        if R.mark[i]:
+            j = i
+            while j + 1 < R.n and R.mark[j + 1]:
+                j += 1
+            out.append((i, j))
+            i = j + 1
+        else:
+            i += 1
+    return out
+
+
+def read_rows(R, a, b):
+    """The wall readings over rows a..b in inches (the median of each sensor), -1 = that sensor saw nothing on most of them."""
+    rows = R.d[a:b + 1]
     r = []
     for s in range(len(R.sensors)):
         v = sorted(x[s] for x in rows if x[s] > 0)
         r.append(v[len(v) // 2] / 25.4 if len(v) * 2 > len(rows) else -1)
+    return r
+
+
+def true_start(R, prior):
+    """Where the recording really started, from the wall sensors in its first rows (or, when the recording has marks, from the mark taken at the start:
+    people stand next to the robot while it is pushed, so only the deliberate readings count). Returns (pose, note); pose is None if it can't be told."""
+    if not R.sensors or not R.d or not R.d[0] or all(v < 0 for row in R.d for v in row):   # no sensors fitted: every reading is -1
+        return None, "no wall sensor data in the recording"
+    marks = mark_groups(R)
+    if marks:
+        a, b = marks[0]
+        if R.dist(a, 0) > 1.5 or abs(R.th[a] - R.th[0]) > 4:
+            return None, "the recording has sensor marks but none at the start: press DOWN at the start (before you push), and wait for the double buzz"
+        r = read_rows(R, a, b)
+    else:
+        k = next((i for i in range(R.n) if R.dist(i, 0) > 0.5 or abs(R.th[i] - R.th[0]) > 2), R.n)   # the rows before it started moving
+        r = read_rows(R, 0, max(3, min(k, 20)) - 1)
     got = solve_pose(R.sensors, r, prior)
     near = solve_pose(R.sensors, r, got[0] if got else prior, LANDMARKS, LM_GATE, LM_MAX_USE)   # 2nd pass: the pins and cups on the walls are known places too, so a sensor that sees one pins down that axis
     if near and (got is None or math.hypot(near[0][0] - got[0][0], near[0][1] - got[0][1]) < LM_MAX_MOVE): got = near   # the landmark pass may only refine
@@ -474,6 +505,28 @@ def true_start(R, prior):
     if off > MAX_START_SHIFT or abs(turn) > MAX_START_TURN:
         return None, f"the wall sensors put the start {off:.1f} in / {turn:.0f} deg from the one you gave: not believed"
     return p, f"start measured with the wall sensors: {off:.1f} in and {turn:+.1f} deg from the one you gave (readings agree within {rms:.2f} in)"
+
+
+NAMES = {0: 'front', 90: 'right', 180: 'back', 270: 'left'}
+
+
+def mark_report(R, st):
+    """The marks after the start: what the wall sensors say about the odom at that key point. Printed only (comments): it is the real measurement of how far the odom
+    drifts, which says whether correcting the odom while the auton runs would help. Returns the comment lines."""
+    out = []
+    for g, (a, b) in enumerate(mark_groups(R)[1:], 1):
+        prior = to_field(st, *R.pose(a, b))
+        r = read_rows(R, a, b)
+        got = solve_pose(R.sensors, r, prior)
+        near = solve_pose(R.sensors, r, got[0] if got else prior, LANDMARKS, LM_GATE, LM_MAX_USE)
+        if near and (got is None or math.hypot(near[0][0] - got[0][0], near[0][1] - got[0][1]) < LM_MAX_MOVE): got = near
+        used = [i for i in range(len(r)) if 0 < r[i] < MAX_USE]
+        if got is None or not used:
+            out.append(f"// mark {g} at {R.t[a]:.1f} s: odom says field ({prior[0]:.1f}, {prior[1]:.1f}), the wall sensors had no usable reading there (nothing within {MAX_USE} in)")
+            continue
+        out.append(f"// mark {g} at {R.t[a]:.1f} s: odom says field ({prior[0]:.1f}, {prior[1]:.1f}), the walls say ({got[0][0]:.1f}, {got[0][1]:.1f}): odom off by "
+                   f"{got[0][0] - prior[0]:+.1f}, {got[0][1] - prior[1]:+.1f} in ({', '.join(NAMES.get(round(R.sensors[i][2]) % 360, 'sensor') for i in used)} used)")
+    return out
 
 
 A_, B_, C_ = 23.62, 47.24, 68.7   # the EZPATH field grid: pins, stacks and goals sit on it
@@ -674,9 +727,10 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Fa
             guess, note = infer_start(R, start)
             note_start += "; " + note
             if guess: start = guess
+    marks = mark_report(R, start) if start and R.sensors and mark_groups(R) else []
     poses, runs_note = merge_runs(R, kps, [(R2, keypoints(R2)) for R2 in extra], sts=sts)
     snaps, notes, summary = plan_snaps(R, kps, start, poses) if start and "--snap" in sys.argv else ({}, {}, "nothing snapped to the field (off: the claw position is not measured yet; --snap turns it on)")
-    summary = f"{runs_note}; {summary}"
+    summary = f"{runs_note}; {summary}" + "".join("\n" + m for m in marks)
     if start:
         summary += f"\n// {note_start}\n// register it in auton_options (main.cpp):  {{\"{name}\", {name}, toggles::BLUE, {{{start[0]:.1f}, {start[1]:.1f}, {start[2]:.1f}}}}},   // the wall sensors line the robot up with this"
         out = ["  align::start();  // starting pose: shifts the odom by what the wall sensors measure off the start in the list, or 0, 0, 0 without them"]
@@ -966,7 +1020,7 @@ def selftest():
     sys.argv.append("--snap")
     snapped = convert(Rec(rows), "snap_test", start=st)
     sys.argv.remove("--snap")
-    assert "pickup: pin at (23.62, 23.62)" in snapped and "-2_in, 30_in" in snapped, snapped
+    assert "pickup: pin at (23.62, 23.62)" in snapped and ("-2_in, 30_in" in snapped or "-1.9_in, 30_in" in snapped), snapped
     assert "no single field element" in snapped, "the open at no goal is kept as recorded"
     # more readings: a second run 2 in to the right is averaged, one with different claw events is skipped
     shifted = Rec([[r[0], r[1] + 2, r[2], r[3], r[4], r[5]] for r in rows])
@@ -1071,6 +1125,25 @@ def selftest():
     got, note = infer_start(G, (true[0] + 4.0, true[1] - 3.0, true[2] + 4.0), (0.0, 0.0))
     assert got and math.hypot(got[0] - true[0], got[1] - true[1]) < 1.0 and abs(got[2] - true[2]) < 1.5, (got, note)
     assert infer_start(Rec(rows[:60]), true, (0.0, 0.0))[0] is None   # one grab is not enough
+    # marks: people stand next to the robot while it is pushed, so once a recording has marks only the marked rows' sensor readings count
+    sens = [(0.25, -6.91, 180.0), (8.21, -6.54, 90.0), (-8.02, -6.6, 270.0)]
+    truth = (62.0, 8.0, 270.0)
+    good = [round(predict(q, truth) * 25.4) if predict(q, truth) < 20 else -1 for q in sens]   # what the sensors really read at the start
+    mrows = []
+    for i in range(80):
+        moving = i >= 40
+        d = [-1, -1, -1] if not 20 <= i < 30 else good   # rows 20..29 are the mark. the rest: nothing (the firmware logs -1 off a mark)
+        if i == 5: d = [200, -1, 150]                    # ...but even a stray person's reading before the mark must not count
+        mrows.append([i * 50, 0, (i - 40) * 0.5 if moving else 0, 0, 2, (8 if 20 <= i < 30 else 0), *d])
+    mrec = Rec(mrows)
+    mrec.sensors = sens
+    mp, mnote = true_start(mrec, (61.95, 8.25, 270.0))
+    assert mp and abs(mp[0] - truth[0]) < 0.3, (mp, mnote)
+    late = Rec([[r[0], r[1], r[2], r[3], r[4], r[5] | (8 if 40 <= i < 50 else 0), *r[6:]] if True else r for i, r in enumerate(mrows)])
+    late.mark = [1 if 60 <= i < 70 else 0 for i in range(80)]
+    late.sensors = sens
+    lp, lnote = true_start(late, (61.95, 8.25, 270.0))
+    assert lp is None and "none at the start" in lnote, lnote
     print("selftest ok")
 
 

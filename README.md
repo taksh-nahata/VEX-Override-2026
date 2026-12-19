@@ -38,6 +38,7 @@ Controls are in the table at the bottom of this page. The Brain screen shows the
 This shows the field on the Brain screen with the robot moving on it.
 1. Put the robot at the auton start spot. On the controller press LEFT or RIGHT until the screen shows the auton you want (for a test use **Second auton**).
 2. Press **R1 and R2 together**. The controller buzzes once, long, and the Brain screen switches to the field map.
+   Then press **DOWN** and step away from the robot: 1 second later the wall sensors read the start (the controller buzzes twice). Do this before you push. People next to the robot would be read by the sensors, so they only read when you press DOWN. Press DOWN again, standing clear, at any stop near a wall: it measures how far the odom has drifted there.
 3. Push or drive the robot around. The robot outline and its trail move on the map. Stop for about 1 second at every pin pickup and every goal.
 4. Press **R1 and R2 together** again. The controller buzzes twice, short. The map stays up, waiting to be printed.
 5. Look at the map: is the robot where it really is on the field? Note what is wrong (off by how many inches, wrong direction).
@@ -78,7 +79,7 @@ Post in the software channel: what you tested, the auton name, what you expected
 | A / B / X | Lift to cup+pin / pin / extract pin heights (claw closes) |
 | Y | Lift to 6.5 in (claw closes) |
 | LEFT / RIGHT | Pick the auton |
-| DOWN | Run the picked auton (not at comps) |
+| DOWN | Run the picked auton (not at comps). While recording: read the wall sensors (stand clear, robot still) |
 | R1 + R2 together | Start / stop recording the path (and show the map) |
 | LEFT + R1 + R2 | Print the last recording again |
 | LEFT + RIGHT together | Lift limits off / on |

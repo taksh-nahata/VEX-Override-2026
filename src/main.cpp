@@ -215,7 +215,13 @@ void opcontrol() {
     drive_with_anti_tip();
 
     // runs the selected auton for testing, only when not plugged into a field or comp switch
-    if (!pros::competition::is_connected() && master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_DOWN)) {
+    // DOWN while recording: a wall sensor reading (mark), not the auton. the sensors only log in the half second after it, 1 s later, so nobody's legs are in them
+    if (recorder::recording() && master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_DOWN)) {
+      recorder::mark();
+      master.rumble(".");
+    }
+    if (recorder::mark_taken()) master.rumble("..");   // the reading is in
+    if (!recorder::recording() && !pros::competition::is_connected() && master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_DOWN)) {
       master.print(2, 0, "RUNNING AUTON");
       std::uint32_t t0 = pros::millis();
       autonomous();   // the exact code a match runs (brakes on HOLD, sensors reset), so a test at home is the same as at a comp

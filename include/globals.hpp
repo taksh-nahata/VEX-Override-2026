@@ -56,9 +56,9 @@ constexpr int PORT_CLAW_DISTANCE = 3;
 // Two sensors on different walls (say the back one and the side one) give x and y; the heading then stays at what the start says (it is held by
 // the robot sitting flat against the wall). Two on the same wall would give the heading instead, from the DIFFERENCE of their readings: 1 degree is
 // only 0.1 in of difference per 6 in apart, so they would have to be far apart. Any number from 1 to 3 works. Keep them level, at the height of the wall.
-// positions are where each sensor's lens is, measured from the CAD (robot.step, 2026-12-18). back: port 7, left side: port 19. no right sensor.
+// positions are where each sensor's lens is, measured from the CAD (robot.step, 2026-12-18). back: port 7, left side: port 19, right side: port 21 (robot (3).step, 2026-12-19).
 struct AlignSensor { int port; double x, y, deg; };
-constexpr AlignSensor ALIGN_SENSORS[] = {{7, 0.25, -6.91, 180.0}, {0, 0.0, 0.0, 90.0}, {19, -8.02, -6.60, 270.0}};   // back, right side, left side
+constexpr AlignSensor ALIGN_SENSORS[] = {{7, 0.25, -6.91, 180.0}, {21, 8.21, -6.54, 90.0}, {19, -8.02, -6.60, 270.0}};   // back, right side, left side
 constexpr int ALIGN_N = sizeof(ALIGN_SENSORS) / sizeof(ALIGN_SENSORS[0]);
 constexpr bool WALL_SNAP_ON = false;     // while an auton runs or you record, the odom is pulled toward what the wall sensors say whenever the robot is still. OFF: tools/sim_walls.py shows it makes the odom WORSE (pins at the walls, sensor error 0.5 to 1 in is more than the odom drifts). turn it on only if real runs drift more than about 1.5 in
 constexpr double FIELD_HALF_IN = 70.2;   // half the inside wall-to-wall width: 140.4 in portable perimeter, 140.5 in metal (the manual's Appendix A)

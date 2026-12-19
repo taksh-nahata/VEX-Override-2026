@@ -189,15 +189,10 @@ static void set_start_pose() {
   pros::screen::print(TEXT_MEDIUM, 4, "ALIGN corrected x %+.1f y %+.1f turn %+.1f        ", ox, oy, oh);
 }
 
-bool field_start(Pose& out) {
+bool field_start(Pose& out) {   // the nominal start: the selected auton's, or the default one
   bool known = std::isfinite(expected.x) && std::isfinite(expected.y) && std::isfinite(expected.h);
   Pose prior = known ? expected : DEFAULT_START;   // an auton with no start of its own (a recording): the default start
-  out = prior;
-  if (!installed()) return true;
-  double r[ALIGN_N], rms;
-  Pose got;
-  read_all(r, 5);
-  if (solve_start(r, prior, got, rms)) out = got;
+  out = prior;   // never reads the sensors: this runs when you start a recording, with people standing next to the robot. the converter measures the real start from the reading you take with DOWN (recorder::mark)
   return true;
 }
 

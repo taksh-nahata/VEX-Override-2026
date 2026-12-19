@@ -9,6 +9,8 @@ void replay_begin();   // a generated auton started: records the robot's own run
 void replay_end();     // the auton is over
 bool replaying();      // recording an auton run right now
 bool replay_not_logged();   // the last auton run could not be logged (a recording was still waiting to be printed)
+void mark();         // DOWN while recording: 1 s later (so you can step away) the wall sensors are logged for half a second. stand clear and keep the robot still
+bool mark_taken();   // true once after a mark's reading is finished (the controller buzzes)
 bool recording();    // recording right now
 bool busy();         // printing over USB (started by tapping the brain screen)
 int rows_stored();   // rows recorded so far (20 per second)

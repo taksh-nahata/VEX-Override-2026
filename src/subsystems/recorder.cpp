@@ -30,6 +30,11 @@ volatile bool want_replay = false;
 volatile bool is_replay = false;     // the rows in memory are a replay
 volatile bool unsent = false;        // the rows in memory have not been printed yet
 volatile bool replay_skipped = false;
+// MARK: a person stands next to the robot while you push it, and the distance sensors would read their legs. so while RECORDING the sensor columns are -1 except for
+// the half second after a mark (DOWN on the controller, 1 s after the press so you can step away). those rows also carry flag bit 3. a replay logs the sensors all the time.
+constexpr std::uint32_t MARK_DELAY_MS = 1000, MARK_MS = 500;
+volatile std::uint32_t mark_at = 0;   // when the reading window opens (0 = no mark waiting)
+volatile bool mark_done = false;
 
 // every line carries the recording's id, its row number and a checksum, so the computer can throw away lines that arrive damaged, notice rows
 // that never arrived, and fill the holes from a second print. (the link from the Brain to the computer drops data when it is sent fast.)
@@ -133,10 +138,11 @@ void initialize() {
       std::uint32_t now = pros::millis();
       if ((want || want_replay) && !active && !sending) {   // never starts in the middle of a print
         is_replay = !want;
+        mark_at = 0;
         if (!is_replay) {   // a replay keeps the odom the auton set up
           if (!chassis.odom_enabled()) chassis.odom_enable(true);
           align::Pose origin;
-          bool known = align::field_start(origin);   // where the robot really stands (the wall sensors refine it), the frame of this recording's odom
+          bool known = align::field_start(origin);   // where the robot starts (the auton's, or the default), the frame of this recording's odom
           chassis.odom_xyt_set(0_in, 0_in, 0_deg);
           if (known) align::snap_begin(origin);      // the wall snap keeps the recorded path honest while you push
         }
@@ -157,10 +163,12 @@ void initialize() {
           const char* st = claw::state_name();   // closing / closed / holding = 1, opening / open = 0
           bool closed = st[0] == 'c' || st[0] == 'h';
           int c = count;
+          bool marking = !is_replay && mark_at && now >= mark_at && now < mark_at + MARK_MS;
+          if (mark_at && now >= mark_at + MARK_MS) { mark_at = 0; mark_done = true; }
           rows[c] = {now - t0, static_cast<float>(chassis.odom_x_get()), static_cast<float>(chassis.odom_y_get()),
                      static_cast<float>(chassis.odom_theta_get()), static_cast<float>(lift::claw_distance_in()),
-                     static_cast<std::uint8_t>(closed | (toggles::spinning() << 1) | ((closed && claw::gripped()) << 2))};   // bit 0 = claw closed, bit 1 = a toggle is spinning, bit 2 = the claw closed ON something (its current spiked)
-          for (int k = 0; k < ALIGN_N; k++) rows[c].d[k] = static_cast<short>(align::raw_mm(k));
+                     static_cast<std::uint8_t>(closed | (toggles::spinning() << 1) | ((closed && claw::gripped()) << 2) | (marking << 3))};   // bit 0 = claw closed, bit 1 = a toggle is spinning, bit 2 = the claw closed ON something (its current spiked), bit 3 = a deliberate sensor reading (mark)
+          for (int k = 0; k < ALIGN_N; k++) rows[c].d[k] = is_replay || marking ? static_cast<short>(align::raw_mm(k)) : -1;
           count = c + 1;
           next += SAMPLE_MS;
           if (static_cast<int>(now - next) > 4 * SAMPLE_MS) next = now + SAMPLE_MS;   // fell far behind: don't try to catch up with a burst
@@ -180,6 +188,8 @@ void initialize() {
 }
 
 void toggle() { want = !want; }
+void mark() { if (active && !is_replay) mark_at = pros::millis() + MARK_DELAY_MS; }
+bool mark_taken() { bool d = mark_done; mark_done = false; return d; }
 void replay_begin() {
   replay_skipped = unsent || active || sending;   // never overwrite a recording that has not been printed
   if (!replay_skipped) want_replay = true;

@@ -234,19 +234,70 @@ def test_snap(R, sensors, label, drift_pct=0.01):
     print(f"  odom error at the end of the run, with snap: {stats(totals[True])} in   ({sum(e[0] for e in events) / len(events):.1f} snaps and {sum(e[1] for e in events) / len(events):.1f} rejected per run)")
 
 
+# ---------------------------------------------------------------- 4. the FIX at marked key points
+def test_fix(R, sensors, label, S_true, drift_pct=0.01, trials=300):
+    """The generated code calls align::fix() at the key points you marked with the DOWN button while recording: it stands still there, reads the walls
+    (walls first, then the pins / cups on them), and if that is within FIX_MAX_IN of where the odom thinks it is, sets the odom to it. The odom drifts
+    drift_pct of the distance driven (ASSUMED, one fixed direction + a little random), every key point is marked."""
+    stops, run = [], 0
+    for i in range(1, R.n):
+        still = math.hypot(R.x[i] - R.x[i - 1], R.y[i] - R.y[i - 1]) / ((R.t[i] - R.t[i - 1]) or 0.05) <= 3 and abs(R.th[i] - R.th[i - 1]) < 0.5
+        run = run + 1 if still else 0
+        if run == 12:
+            stops.append(i)
+    errs = {False: [[] for _ in stops], True: [[] for _ in stops]}
+    used = [0] * len(stops)
+    for trial in range(trials):
+        for use in (False, True):
+            rng = random.Random(500 + trial)
+            ang = rng.uniform(0, 2 * math.pi)
+            new_world(rng)
+            ex = ey = 0.0
+            biases = new_biases(sensors, P.to_field(S_true, R.x[0], R.y[0], R.th[0]), rng)
+            last, k = 0, 0
+            for si, i in enumerate(stops):
+                dist = sum(math.hypot(R.x[j] - R.x[j - 1], R.y[j] - R.y[j - 1]) for j in range(last + 1, i + 1))
+                last = i
+                a = ang + rng.gauss(0, 0.3)
+                ex += dist * drift_pct * math.cos(a)
+                ey += dist * drift_pct * math.sin(a)
+                if use:
+                    truth = P.to_field(S_true, R.x[i], R.y[i], R.th[i])
+                    prior = (truth[0] + ex, truth[1] + ey, truth[2] + rng.gauss(0, 1.0))
+                    r = [v / 25.4 if v > 0 else -1 for v in readings_in(sensors, truth, rng, biases, 5)]
+                    for q, sn in enumerate(sensors):   # not square to a wall: reads garbage
+                        if abs(((prior[2] + sn[2] + 45) % 90) - 45) > SNAP["max_off"]:
+                            r[q] = -1
+                    got = P.solve_pose(sensors, r, prior)
+                    near = P.solve_pose(sensors, r, got[0] if got else prior, P.LANDMARKS, P.LM_GATE, P.LM_MAX_USE)
+                    if near and (got is None or math.hypot(near[0][0] - got[0][0], near[0][1] - got[0][1]) < P.LM_MAX_MOVE): got = near
+                    if got and math.hypot(got[0][0] - prior[0], got[0][1] - prior[1]) <= 4 and any(0 < v < P.MAX_USE for v in r):
+                        ex, ey = got[0][0] - truth[0], got[0][1] - truth[1]
+                        used[si] += 1
+                errs[use][si].append(math.hypot(ex, ey))
+    print(f"\n== FIX at every key point, sensors: {label}  (odom drifts {drift_pct:.0%} of the distance; {len(stops)} stops of the real path)")
+    for si, i in enumerate(stops):
+        t = P.to_field(S_true, R.x[i], R.y[i], R.th[i])
+        a, b = sum(errs[False][si]) / trials, sum(errs[True][si]) / trials
+        print(f"  stop {si} at field ({t[0]:6.1f}, {t[1]:6.1f}): odom error {a:4.2f} in -> {b:4.2f} with the fix ({used[si] / trials:.0%} of tries had a usable reading)")
+    A = [e for v in errs[False] for e in v]; B = [e for v in errs[True] for e in v]
+    print(f"  all stops: {sum(A) / len(A):.2f} in -> {sum(B) / len(B):.2f} in with the fix")
+
+
+FIX_START = (62.3, 6.0, 270.3)   # where the newest real recording (22897) really started, as the converter measured it
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    rec = Path(args[0]) if args else HERE.parent / "rec3.csv"
+    rec = Path(args[0]) if args else HERE.parent / "replay.csv"
     sens = firmware_sensors()
     print(f"sensors from globals.hpp (x, y, deg): {sens}")
-    right = sens + [(8.02, -6.60, 90.0)]   # ASSUMED: the third sensor, a mirror of the left one
     with contextlib.redirect_stdout(io.StringIO()):
         R = P.load(str(rec))[-1]
-    for ss, lab in ((sens, "back + left (now)"), (right, "back + left + right (planned, mirrored from the left one)")):
-        test_start(ss, lab)
-    test_converter(R, sens, "back + left (now)")
-    for ss, lab in ((sens, "back + left (now)"), (right, "back + left + right")):
-        test_snap(R, ss, lab)
+    test_start(sens, "back + right + left (globals.hpp)")
+    test_converter(R, sens, "back + right + left")
+    test_snap(R, sens, "back + right + left")
+    test_fix(R, sens, "back + right + left", FIX_START)
 
 
 if __name__ == "__main__":
