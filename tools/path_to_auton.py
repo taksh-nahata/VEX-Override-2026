@@ -3,7 +3,7 @@
 
   python path_to_auton.py rec.csv [more.csv ...] [function_name] [--start X Y DIR] [--max-speed 110] [--last] [--force]
   python path_to_auton.py --selftest
---tight: the generated code makes odom stops quit within 0.5 in instead of 1 / 3 in (auton::tight_stops).
+--loose: the generated code uses the library's loose odom stops (quit within 1 / 3 in). The default is tight stops (0.25 / 0.75 in, auton::tight_stops): the 12-19 replays of the 4th auton stopped 2.4 and 3.2 in short with the loose ones.
 REPLAY CHECK: a generated auton that starts with align::start() logs its own run. Run it, tap the brain screen (terminal open, capture to replay.csv), then
   python path_to_auton.py rec.csv replay.csv [name] --start ...   rebuilds the code from the recording and tells you where each stop really was
 (the Brain won't log the run while a recording is still waiting to be printed).
@@ -922,7 +922,7 @@ def refine_waypoints(p0, wps, ref, direction="fwd", iters=14):
     return [tuple(w) for w in best]
 
 
-def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=False):
+def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=True):
     """targets: a dict that gets filled with where every key point was sent (for compare()). tight: the code asks for tighter stops (0.5 in)."""
     kps = keypoints(R)
     if JERRY and start:
@@ -949,7 +949,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Fa
     else:
         out = ["  chassis.odom_xyt_set(0_in, 0_in, 0_deg);  // starting pose"]
     if tight:
-        out.append("  auton::tight_stops(true);  // odom moves quit within 0.5 in (small exit) / 1.5 in (big exit) instead of 1 / 3 in")
+        out.append("  auton::tight_stops(true);  // odom moves quit within 0.25 in (small exit) / 0.75 in (big exit) instead of 1 / 3 in")
     if targets is not None:
         targets.update(start=start, pts=[], R=R)
     commanded = R.lift[0]   # the last lift height the code asked for
@@ -1177,7 +1177,7 @@ def compare(T, P):
         lines.append("// verdict: every stop is within 0.5 in of the target (by the odom)")
     if short:
         lines.append(f"// verdict: {len(short)} of {n} stops are SHORT, by {-sum(short) / len(short):.1f} in on average (worst {-min(short):.1f}). The odom exit conditions (default_constants in autons.cpp) let a stop"
-                     " end 1 in away after 90 ms, or 3 in away after 250 ms, so a shortfall up to 3 in is the code quitting early. Generate again with --tight (0.5 in / 1.5 in) and compare.")
+                     " end 1 in away after 90 ms, or 3 in away after 250 ms, so a shortfall up to 3 in is the code quitting early. Tight stops (the default, 0.25 / 0.75 in) fix that: make sure the code was not generated with --loose and calls auton::tight_stops(true).")
     if past:
         lines.append(f"// verdict: {len(past)} of {n} stops go PAST the target, by {sum(past) / len(past):.1f} in on average (overshoot, or the odom reads low while driving: a tracking wheel slipping when it accelerates)")
     if side:
@@ -1327,7 +1327,7 @@ def selftest():
     convert(Rec(rows), "cmp_test", targets=T)
     short = Rec([[r6[0], r6[1], r6[2] * 0.9, *r6[3:]] for r6 in rows])   # 10% short everywhere: the pickup at y = 30 ends at 27
     rep = "\n".join(compare(T, short))
-    assert "3.0 in SHORT" in rep and "1 of 3 stops are SHORT, by 3.0 in" in rep and "--tight" in rep and "3 of 3 stops are more than 0.5" in rep, rep
+    assert "3.0 in SHORT" in rep and "1 of 3 stops are SHORT, by 3.0 in" in rep and "tight stops" in rep.lower() and "3 of 3 stops are more than 0.5" in rep, rep
     assert "walls vs odom" not in rep and "no wall readings" in rep, rep
     exact = "\n".join(compare(T, Rec(rows)))
     assert "every stop is within 0.5 in" in exact, exact
@@ -1410,7 +1410,7 @@ if __name__ == "__main__":
     if last_only:
         runs = runs[-1:]
     targets = {}
-    code = convert(runs[-1], names[0] if names else "recorded_auton", speed, start, runs[:-1], targets, "--tight" in argv)
+    code = convert(runs[-1], names[0] if names else "recorded_auton", speed, start, runs[:-1], targets, "--loose" not in argv)
     print(code)
     if replays:
         print("\n".join(compare(targets, replays[-1])))

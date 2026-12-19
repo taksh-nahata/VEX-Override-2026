@@ -274,6 +274,7 @@ void test_odom_48() {   // the odom move the generated autons use, with the tigh
 // register it in auton_options (main.cpp):  {"fourth_auton", fourth_auton, toggles::BLUE, {62.4, 10.3, 270.0}},   // the wall sensors line the robot up with this
 void fourth_auton() {
   align::start();  // starting pose: shifts the odom by what the wall sensors measure off the start in the list, or 0, 0, 0 without them
+  auton::tight_stops(true);  // odom moves quit within 0.25 in (small exit) / 0.75 in (big exit) instead of 1 / 3 in
   auton::flip_toggles();   // you spun the toggle here: flips it to the auton's color
   chassis.pid_odom_set({{{-3.7_in, 12.1_in}, ez::fwd, 90},
                         {{2.1_in, 17_in}, ez::fwd, 90},
