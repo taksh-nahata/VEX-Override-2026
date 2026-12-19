@@ -56,9 +56,9 @@ constexpr int PORT_CLAW_DISTANCE = 3;
 // Two sensors on different walls (say the back one and the side one) give x and y; the heading then stays at what the start says (it is held by
 // the robot sitting flat against the wall). Two on the same wall would give the heading instead, from the DIFFERENCE of their readings: 1 degree is
 // only 0.1 in of difference per 6 in apart, so they would have to be far apart. Any number from 1 to 3 works. Keep them level, at the height of the wall.
-// placeholder positions, set the real ones when they are mounted:
+// positions are where each sensor's lens is, measured from the CAD (robot.step, 2026-12-18). back: port 7, left side: port 19. no right sensor.
 struct AlignSensor { int port; double x, y, deg; };
-constexpr AlignSensor ALIGN_SENSORS[] = {{0, 0.0, 0.0, 180.0}, {0, 0.0, 0.0, 90.0}, {0, 0.0, 0.0, 270.0}};   // back, right side, left side
+constexpr AlignSensor ALIGN_SENSORS[] = {{7, 0.25, -6.91, 180.0}, {0, 0.0, 0.0, 90.0}, {19, -8.02, -6.60, 270.0}};   // back, right side, left side
 constexpr int ALIGN_N = sizeof(ALIGN_SENSORS) / sizeof(ALIGN_SENSORS[0]);
 constexpr double FIELD_HALF_IN = 70.2;   // half the inside wall-to-wall width: 140.4 in portable perimeter, 140.5 in metal (the manual's Appendix A)
 
