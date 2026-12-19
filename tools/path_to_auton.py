@@ -922,35 +922,41 @@ def refine_waypoints(p0, wps, ref, direction="fwd", iters=14):
     return [tuple(w) for w in best]
 
 
-# The goals from the field CAD (Field Assembly.step): centers, 5.61 in square. A robot cannot be inside one: its front touches the goal first (the 12-19 replays of the 4th auton stopped
-# 2.2 and 3.3 in short at the two goals, sat there 0.75 s until the pushed-against-something timeout, and the second one stopped within 0.01 in of where this footprint touches the goal).
-GOAL_CENTERS = [(23.32, 46.64), (-23.32, -46.64), (-46.64, -23.32), (46.64, 23.32), (23.32, -46.64), (-46.64, 23.32), (46.64, -23.32), (-23.32, 46.64), (0.0, 0.0)]
+# The goals from the field CAD (Field Assembly.step) and the robot's footprint from the robot CAD (robot (4).step, 2026-12-19), both with heights. A robot cannot be inside a goal: the
+# 12-19 replays of the 4th auton stopped 2.2 and 3.3 in short at the two goals and sat there 0.75 s. The robot's front is not a box: at floor level (below 3.25 in) the frame corners reach
+# 7.5 in ahead but the middle 6 in is a recess only 4.0 in from the center (a 5.61 in goal fits in it); above 3.25 in the claw area reaches 8.85 in.
+GOALS_CAD = [(23.32, 46.64, 3.25), (-23.32, -46.64, 3.25), (-46.64, -23.32, 3.25), (46.64, 23.32, 3.25),   # alliance goals
+             (23.32, -46.64, 9.12), (-46.64, 23.32, 9.12), (46.64, -23.32, 9.12), (-23.32, 46.64, 9.12), (0.0, 0.0, 12.12)]   # neutral goal stacks, center goal
 GOAL_HALF = 2.8
-FOOT_W, FOOT_BACK, FOOT_FRONT = 13.5, 8.62, 9.56   # the robot CAD: frame 13.5 wide, rear hardware 8.62 behind the center, intake 9.56 ahead
+FOOT = [(0.0, 3.25, -7.31, -3.0, -7.54, 7.51), (0.0, 3.25, 3.0, 7.31, -7.54, 7.51), (0.0, 3.25, -3.0, 3.0, -7.54, 4.0),   # (z0, z1, x0, x1, y_back, y_front) in the robot frame, x right, y forward
+        (3.25, 20.0, -8.1, 8.1, -8.05, 7.5), (3.25, 20.0, -3.0, 3.0, -8.05, 8.7)]
 MERGE_IN, MERGE_DEV, MERGE_TURN = 10, 4, 30         # a short reposition (a turn in place and a hop) between two stops is flown as one drive
 
 
 def goal_overlap(st, pose):
-    """How far (in) the robot's footprint at this odom pose is inside a goal's footprint (0 = clear). Separating-axis test against the CAD goal squares."""
+    """How far (in) the robot's footprint at this odom pose is inside a goal (0 = clear), by its height: separating-axis test of each footprint block against each goal square."""
     f = to_field(st, *pose)
     h = math.radians(f[2])
     fx, fy, rx, ry = math.sin(h), math.cos(h), math.cos(h), -math.sin(h)
-    A = [(f[0] + a * rx + b * fx, f[1] + a * ry + b * fy) for a, b in ((-FOOT_W / 2, -FOOT_BACK), (FOOT_W / 2, -FOOT_BACK), (FOOT_W / 2, FOOT_FRONT), (-FOOT_W / 2, FOOT_FRONT))]
     worst = 0.0
-    for gx, gy in GOAL_CENTERS:
-        B = [(gx - GOAL_HALF, gy - GOAL_HALF), (gx + GOAL_HALF, gy - GOAL_HALF), (gx + GOAL_HALF, gy + GOAL_HALF), (gx - GOAL_HALF, gy + GOAL_HALF)]
-        best = 1e9
-        for poly in (A, B):
-            for i in range(4):
-                (x1, y1), (x2, y2) = poly[i], poly[(i + 1) % 4]
-                nx, ny = y1 - y2, x2 - x1
-                n = math.hypot(nx, ny)
-                nx, ny = nx / n, ny / n
-                pa = [q[0] * nx + q[1] * ny for q in A]
-                pb = [q[0] * nx + q[1] * ny for q in B]
-                best = min(best, min(max(pa), max(pb)) - max(min(pa), min(pb)))
-        if best > 0:
-            worst = max(worst, best)
+    for z0, z1, x0, x1, yb, yf in FOOT:
+        A = [(f[0] + a * rx + b * fx, f[1] + a * ry + b * fy) for a, b in ((x0, yb), (x1, yb), (x1, yf), (x0, yf))]
+        for gx, gy, gh in GOALS_CAD:
+            if z0 >= gh:
+                continue   # this part of the robot is above the goal
+            B = [(gx - GOAL_HALF, gy - GOAL_HALF), (gx + GOAL_HALF, gy - GOAL_HALF), (gx + GOAL_HALF, gy + GOAL_HALF), (gx - GOAL_HALF, gy + GOAL_HALF)]
+            best = 1e9
+            for poly in (A, B):
+                for i in range(4):
+                    (x1_, y1_), (x2_, y2_) = poly[i], poly[(i + 1) % 4]
+                    nx, ny = y1_ - y2_, x2_ - x1_
+                    n = math.hypot(nx, ny)
+                    nx, ny = nx / n, ny / n
+                    pa = [q[0] * nx + q[1] * ny for q in A]
+                    pb = [q[0] * nx + q[1] * ny for q in B]
+                    best = min(best, min(max(pa), max(pb)) - max(min(pa), min(pb)))
+            if best > 0:
+                worst = max(worst, best)
     return worst
 
 

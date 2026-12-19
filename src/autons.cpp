@@ -276,14 +276,13 @@ void fourth_auton() {
   align::start();  // starting pose: shifts the odom by what the wall sensors measure off the start in the list, or 0, 0, 0 without them
   auton::tight_stops(true);  // odom moves quit within 0.25 in (small exit) / 0.75 in (big exit) instead of 1 / 3 in
   auton::flip_toggles();   // you spun the toggle here: flips it to the auton's color
-  // key point 1: the robot's footprint is 5.6 in inside a goal here (field CAD): it will touch the goal and stop short of this point
+  // key point 1: the robot's footprint is 3.2 in inside a goal here (field CAD): it will touch the goal and stop short of this point
   chassis.pid_odom_set({{{-3.7_in, 12.1_in}, ez::fwd, 90},
                         {{2.1_in, 17_in}, ez::fwd, 90},
                         {{9.4_in, 13.2_in, 86_deg}, ez::fwd, 90}}, true);
   chassis.pid_wait();
   align::fix();   // a wall is in sensor range here: moves the odom toward what the sensors read (Kalman gain, align.cpp)
-  // key point 2: the robot's footprint is 2.3 in inside a goal here (field CAD): it will touch the goal and stop short of this point
-  chassis.pid_drive_set(-9.5_in, 80);   // backs out by what you pushed, +3.0 in so it can turn clear of the goal, from wherever it really stopped (it was against a goal), not to a spot
+  chassis.pid_drive_set(-9_in, 80);   // backs out by what you pushed, +2.5 in so it can turn clear of the goal, from wherever it really stopped (it was against a goal), not to a spot
   chassis.pid_wait();
   align::fix();   // a wall is in sensor range here: moves the odom toward what the sensors read (Kalman gain, align.cpp)
   // key point 3: the robot's footprint is 3.6 in inside a goal here (field CAD): it will touch the goal and stop short of this point
@@ -297,7 +296,7 @@ void fourth_auton() {
   chassis.pid_odom_set({{14.5_in, 35.1_in}, ez::fwd, 80}, true);
   chassis.pid_wait();
   // key point 6 (18.5, 32.5) is a turn and a hop on the way: the drive turns toward the next stop and goes straight there
-  // key point 7: the robot's footprint is 3.1 in inside a goal here (field CAD): it will touch the goal and stop short of this point
+  // key point 7: the robot's footprint is 2.2 in inside a goal here (field CAD): it will touch the goal and stop short of this point
   chassis.pid_turn_set({19.1_in, 24.3_in}, ez::fwd, 100);
   chassis.pid_wait();
   chassis.pid_odom_set({{19.1_in, 24.3_in, 176_deg}, ez::fwd, 90}, true);
