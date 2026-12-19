@@ -235,7 +235,11 @@ def test_snap(R, sensors, label, drift_pct=0.01):
 
 
 # ---------------------------------------------------------------- 4. the FIX at marked key points
-def test_fix(R, sensors, label, S_true, drift_pct=0.01, trials=300):
+FIX_SENSOR_IN = 0.8   # in: how far off one fix is believed to be (spec noise near a wall, the bias, pins vs cups)
+FIX_BASE_IN = 0.3     # in: what the odom is believed to be off by even right after a fix
+
+
+def test_fix(R, sensors, label, S_true, drift_pct=0.01, trials=300, kalman=True):
     """The generated code calls align::fix() at the key points you marked with the DOWN button while recording: it stands still there, reads the walls
     (walls first, then the pins / cups on them), and if that is within FIX_MAX_IN of where the odom thinks it is, sets the odom to it. The odom drifts
     drift_pct of the distance driven (ASSUMED, one fixed direction + a little random), every key point is marked."""
@@ -246,6 +250,7 @@ def test_fix(R, sensors, label, S_true, drift_pct=0.01, trials=300):
         if run == 12:
             stops.append(i)
     errs = {False: [[] for _ in stops], True: [[] for _ in stops]}
+    kal = lambda dist_since: FIX_BASE_IN ** 2 + (FIX_DRIFT * dist_since) ** 2
     used = [0] * len(stops)
     for trial in range(trials):
         for use in (False, True):
@@ -254,10 +259,11 @@ def test_fix(R, sensors, label, S_true, drift_pct=0.01, trials=300):
             new_world(rng)
             ex = ey = 0.0
             biases = new_biases(sensors, P.to_field(S_true, R.x[0], R.y[0], R.th[0]), rng)
-            last, k = 0, 0
+            last, k, since = 0, 0, 0.0
             for si, i in enumerate(stops):
                 dist = sum(math.hypot(R.x[j] - R.x[j - 1], R.y[j] - R.y[j - 1]) for j in range(last + 1, i + 1))
                 last = i
+                since += dist
                 a = ang + rng.gauss(0, 0.3)
                 ex += dist * drift_pct * math.cos(a)
                 ey += dist * drift_pct * math.sin(a)
@@ -272,7 +278,10 @@ def test_fix(R, sensors, label, S_true, drift_pct=0.01, trials=300):
                     near = P.solve_pose(sensors, r, got[0] if got else prior, P.LANDMARKS, P.LM_GATE, P.LM_MAX_USE)
                     if near and (got is None or math.hypot(near[0][0] - got[0][0], near[0][1] - got[0][1]) < P.LM_MAX_MOVE): got = near
                     if got and math.hypot(got[0][0] - prior[0], got[0][1] - prior[1]) <= 4 and any(0 < v < P.MAX_USE for v in r):
-                        ex, ey = got[0][0] - truth[0], got[0][1] - truth[1]
+                        so = kal(since)
+                        g = so / (so + FIX_SENSOR_IN ** 2) if kalman else 1.0   # Kalman gain: trust the sensor as much as the odom is doubted
+                        ex, ey = ex + g * (got[0][0] - prior[0]), ey + g * (got[0][1] - prior[1])
+                        since = since * (1 - g)   # the odom is trusted again as much as the gain took from the sensor
                         used[si] += 1
                 errs[use][si].append(math.hypot(ex, ey))
     print(f"\n== FIX at every key point, sensors: {label}  (odom drifts {drift_pct:.0%} of the distance; {len(stops)} stops of the real path)")
@@ -284,6 +293,7 @@ def test_fix(R, sensors, label, S_true, drift_pct=0.01, trials=300):
     print(f"  all stops: {sum(A) / len(A):.2f} in -> {sum(B) / len(B):.2f} in with the fix")
 
 
+FIX_DRIFT = 0.015   # what the fix assumes the odom drifts per inch driven (it is only a trust setting)
 FIX_START = (62.3, 6.0, 270.3)   # where the newest real recording (22897) really started, as the converter measured it
 
 
@@ -297,7 +307,8 @@ def main():
     test_start(sens, "back + right + left (globals.hpp)")
     test_converter(R, sens, "back + right + left")
     test_snap(R, sens, "back + right + left")
-    test_fix(R, sens, "back + right + left", FIX_START)
+    for drift in (0.01, 0.03, 0.05):
+        test_fix(R, sens, "back + right + left", FIX_START, drift)
 
 
 if __name__ == "__main__":
