@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE))
 import path_to_auton as P  # noqa: E402
 
 NOMINAL = {"second auton (61.95, 8.25, 270)": (61.95, 8.25, 270.0), "first auton (66.9, 11, 270)": (66.9, 11.0, 270.0)}
-PIN_R = 2.0   # ASSUMED: pins are about 4 in wide
+PIN_R, CUP_R = 0.79, 1.57   # pins are 40 mm and cups 80 mm wide (the game manual, per the VEX forum). ASSUMED: which item sits where is not known, so each wall item is a pin or a cup at random
 SNAP = dict(still_s=0.2, max_ips=3, max_dps=10, max_in=3, gain=0.5, max_off=25)   # the same numbers as src/subsystems/align.cpp
 
 
@@ -33,6 +33,12 @@ def obstacles():
 
 
 OBST = obstacles()
+WALL_ITEMS = [i for i, (x, y, r) in enumerate(OBST) if max(abs(x), abs(y)) > 60]
+
+
+def new_world(rng):   # each wall item is a pin or a cup this time
+    for i in WALL_ITEMS:
+        OBST[i] = (OBST[i][0], OBST[i][1], rng.choice((PIN_R, CUP_R)))
 
 
 def cast_world(px, py, ang):
@@ -99,9 +105,12 @@ def test_start(sensors, label, n=1500):
         none, ok, pos, head, ex, ey = [], 0, [], [], [], []
         for _ in range(n):
             true = place(nom, sensors, rng)
+            new_world(rng)
             r = [v / 25.4 if v > 0 else -1 for v in readings_in(sensors, true, rng, new_biases(sensors, true, rng), 5)]
             none.append(math.hypot(nom[0] - true[0], nom[1] - true[1]))
             got = P.solve_pose(sensors, r, nom)
+            near = P.solve_pose(sensors, r, got[0] if got else nom, P.LANDMARKS, P.LM_GATE, P.LM_MAX_USE)   # what the converter does
+            if near and (got is None or math.hypot(near[0][0] - got[0][0], near[0][1] - got[0][1]) < P.LM_MAX_MOVE): got = near
             if got and math.hypot(got[0][0] - nom[0], got[0][1] - nom[1]) <= P.MAX_START_SHIFT:
                 ok += 1
                 pos.append(math.hypot(got[0][0] - true[0], got[0][1] - true[1]))

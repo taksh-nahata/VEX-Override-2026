@@ -19,6 +19,6 @@ int raw_mm(int i);                 // one sensor's reading in mm, -1 = sees noth
 bool field_start(Pose& out);        // where the robot stands on the field now: the selected auton's start, replaced by what the wall sensors measure when they are fitted. false = no start known
 void start();                      // first line of a generated auton: shifts the odom by the start error, or sets it to 0, 0, 0 when it can't tell
 void line(char* buf, std::size_t n);   // the live alignment text for the Brain screen
-bool solve(const double* r_in, Pose prior, Pose& out, double& rms);   // where the readings say the robot is (r_in: inches, <0 = none)
+bool solve(const double* r_in, Pose prior, Pose& out, double& rms, bool landmarks = false);   // where the readings say the robot is (r_in: inches, <0 = none)
 
 }  // namespace align

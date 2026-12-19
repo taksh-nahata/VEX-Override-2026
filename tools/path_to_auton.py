@@ -388,13 +388,22 @@ def ahead(st, pose, p):   # how far p is in front of the robot, and to the side 
 # can be put in one frame.
 FIELD_HALF = 70.2     # in, half of the 140.4 in inside wall-to-wall (portable perimeter; 140.5 for the metal one)
 GATE, RMS_OK, HOLD = 12, 1.5, 1e-4
+LANDMARK_R = 1.2   # in: the pins and cups on the wall are known places. pins are 1.6 in wide and cups 3.15 in (the game manual) and I don't know which sits where, so the middle
+LANDMARKS = [(x, y, LANDMARK_R) for x, y in PINS if max(abs(x), abs(y)) > 60]   # the 8 items on the walls
+LM_HIT = 1.6      # in: a ray this close to a landmark's middle counts as hitting it (cup or pin: the near edge is taken at LANDMARK_R)
+LM_GATE, LM_MAX_USE, LM_MAX_MOVE = 4, 25, 4   # in: with the pose already close, a reading must match a landmark within 4 in, and one up to 25 in away is used
 MAX_USE = 20   # in: a reading farther than this is not used. the sensor is about +-15 mm under 200 mm but about 5% above it (3 in at 60 in), worse than the odom
 MAX_START_SHIFT, MAX_START_TURN = 6, 12   # a bigger error than this is not believed or corrected
 
 
-def cast(px, py, ang):
+def cast(px, py, ang, circles=()):
     a, t = math.radians(ang), 1e9
     dx, dy = math.sin(a), math.cos(a)
+    for cx, cy, r in circles:   # landmarks: a ray stops at the first one it hits
+        ox, oy = cx - px, cy - py
+        b = ox * dx + oy * dy
+        cross2 = ox * ox + oy * oy - b * b   # how far the ray passes from the middle, squared
+        if b > 0 and cross2 < LM_HIT ** 2: t = min(t, b - math.sqrt(max(r * r - cross2, 0.0)))
     if dx > 1e-9: t = min(t, (FIELD_HALF - px) / dx)
     elif dx < -1e-9: t = min(t, (-FIELD_HALF - px) / dx)
     if dy > 1e-9: t = min(t, (FIELD_HALF - py) / dy)
@@ -402,22 +411,23 @@ def cast(px, py, ang):
     return t
 
 
-def predict(s, p):   # what a sensor s = (x, y, deg) on the robot reads at field pose p = (x, y, heading)
+def predict(s, p, circles=()):   # what a sensor s = (x, y, deg) on the robot reads at field pose p = (x, y, heading)
     h = math.radians(p[2])
-    return cast(p[0] + s[0] * math.cos(h) + s[1] * math.sin(h), p[1] - s[0] * math.sin(h) + s[1] * math.cos(h), p[2] + s[2])
+    return cast(p[0] + s[0] * math.cos(h) + s[1] * math.sin(h), p[1] - s[0] * math.sin(h) + s[1] * math.cos(h), p[2] + s[2], circles)
 
 
-def solve_pose(sensors, r, prior):
-    """sensors: [(x, y, deg)], r: readings in inches (<= 0 = nothing). Returns ((x, y, heading), rms in) or None."""
-    use = [i for i in range(len(sensors)) if 0 < r[i] < MAX_USE and abs(r[i] - predict(sensors[i], prior)) < GATE]
+def solve_pose(sensors, r, prior, circles=(), gate=None, max_use=None):
+    """sensors: [(x, y, deg)], r: readings in inches (<= 0 = nothing). circles: landmarks the rays can hit besides the walls. Returns ((x, y, heading), rms in) or None."""
+    gate, max_use = gate or GATE, max_use or MAX_USE
+    use = [i for i in range(len(sensors)) if 0 < r[i] < max_use and abs(r[i] - predict(sensors[i], prior, circles)) < gate]
     if not use:
         return None
     p = list(prior)
     for _ in range(15):
         A = [[0.0] * 4 for _ in range(3)]
         for i in use:
-            e = r[i] - predict(sensors[i], p)
-            J = [(predict(sensors[i], [p[j] + (1e-3 if j == k else 0) for j in range(3)]) - predict(sensors[i], p)) / 1e-3 for k in range(3)]
+            e = r[i] - predict(sensors[i], p, circles)
+            J = [(predict(sensors[i], [p[j] + (1e-3 if j == k else 0) for j in range(3)], circles) - predict(sensors[i], p, circles)) / 1e-3 for k in range(3)]
             for a in range(3):
                 for b in range(3):
                     A[a][b] += J[a] * J[b]
@@ -436,10 +446,11 @@ def solve_pose(sensors, r, prior):
         d = [0.0] * 3
         for a in (2, 1, 0):
             d[a] = (A[a][3] - sum(A[a][b] * d[b] for b in range(a + 1, 3))) / A[a][a]
+        d = [max(-2.0, min(2.0, v)) for v in d]   # small steps: a reading that flips between a landmark and the wall must not throw it across the field
         p = [p[j] + d[j] for j in range(3)]
         if sum(abs(v) for v in d) < 1e-4:
             break
-    rms = math.sqrt(sum((r[i] - predict(sensors[i], p)) ** 2 for i in use) / len(use))
+    rms = math.sqrt(sum((r[i] - predict(sensors[i], p, circles)) ** 2 for i in use) / len(use))
     return (tuple(p), rms) if rms < RMS_OK else None
 
 
@@ -454,6 +465,8 @@ def true_start(R, prior):
         v = sorted(x[s] for x in rows if x[s] > 0)
         r.append(v[len(v) // 2] / 25.4 if len(v) * 2 > len(rows) else -1)
     got = solve_pose(R.sensors, r, prior)
+    near = solve_pose(R.sensors, r, got[0] if got else prior, LANDMARKS, LM_GATE, LM_MAX_USE)   # 2nd pass: the pins and cups on the walls are known places too, so a sensor that sees one pins down that axis
+    if near and (got is None or math.hypot(near[0][0] - got[0][0], near[0][1] - got[0][1]) < LM_MAX_MOVE): got = near   # the landmark pass may only refine
     if got is None:
         return None, "the wall sensors did not give a consistent start (blocked, or the robot is not near where you said)"
     p, rms = got

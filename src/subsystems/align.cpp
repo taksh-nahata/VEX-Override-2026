@@ -16,6 +16,10 @@ constexpr double RMS_OK_IN = 1.5; // the readings must agree with each other thi
 constexpr double MAX_SHIFT_IN = 6, MAX_TURN_DEG = 12;   // a start error bigger than this is not corrected (the robot is just in the wrong place)
 constexpr double OK_IN = 0.5, OK_DEG = 1.5;             // inside this the screen says OK
 constexpr double HOLD = 1e-4;     // how hard the solution is held to the expected pose
+// LANDMARKS for the START solve: the 8 pins / cups on the field walls are known places (the field grid, same as PINS in path_to_auton.py), so a sensor that sees one
+// pins down its axis. pins are 1.6 in wide and cups 3.15 in, and which is where is not known: the near edge is taken at LM_R, a ray within LM_HIT of the middle hits.
+constexpr double LM_R = 1.2, LM_HIT = 1.6, LM_GATE_IN = 4, LM_MAX_USE_IN = 25, LM_MAX_MOVE_IN = 4;
+constexpr double LM_AT[8][2] = {{-23.62, 68.7}, {23.62, 68.7}, {-68.7, 23.62}, {68.7, 23.62}, {-68.7, -23.62}, {68.7, -23.62}, {-23.62, -68.7}, {23.62, -68.7}};
 
 Pose expected = {NAN, NAN, NAN};
 static pros::Distance* sensors[ALIGN_N];
@@ -41,8 +45,13 @@ int raw_mm(int i) {
 }
 
 // how far a ray from (px, py) pointing at ang_deg goes before it hits a wall
-static double cast(double px, double py, double ang_deg) {
+static double cast(double px, double py, double ang_deg, bool lm) {
   double a = ang_deg * PI / 180, dx = std::sin(a), dy = std::cos(a), t = 1e9;
+  if (lm)
+    for (const auto& c : LM_AT) {   // the walls' pins and cups: the ray stops at the first one it hits
+      double ox = c[0] - px, oy = c[1] - py, b = ox * dx + oy * dy, cross2 = ox * ox + oy * oy - b * b;
+      if (b > 0 && cross2 < LM_HIT * LM_HIT) t = std::fmin(t, b - std::sqrt(std::fmax(LM_R * LM_R - cross2, 0.0)));
+    }
   if (dx > 1e-9) t = std::fmin(t, (FIELD_HALF_IN - px) / dx);
   else if (dx < -1e-9) t = std::fmin(t, (-FIELD_HALF_IN - px) / dx);
   if (dy > 1e-9) t = std::fmin(t, (FIELD_HALF_IN - py) / dy);
@@ -50,17 +59,17 @@ static double cast(double px, double py, double ang_deg) {
   return t;
 }
 
-static double predict(int i, const Pose& p) {
+static double predict(int i, const Pose& p, bool lm = false) {
   double h = p.h * PI / 180;
   const AlignSensor& s = ALIGN_SENSORS[i];
-  return cast(p.x + s.x * std::cos(h) + s.y * std::sin(h), p.y - s.x * std::sin(h) + s.y * std::cos(h), p.h + s.deg);
+  return cast(p.x + s.x * std::cos(h) + s.y * std::sin(h), p.y - s.x * std::sin(h) + s.y * std::cos(h), p.h + s.deg, lm);
 }
 
-bool solve(const double* r, Pose prior, Pose& out, double& rms) {
+bool solve(const double* r, Pose prior, Pose& out, double& rms, bool lm) {
   bool use[ALIGN_N];
   int n = 0;
   for (int i = 0; i < ALIGN_N; i++) {
-    use[i] = r[i] > 0 && r[i] < MAX_USE_IN && std::fabs(r[i] - predict(i, prior)) < GATE_IN;
+    use[i] = r[i] > 0 && r[i] < (lm ? LM_MAX_USE_IN : MAX_USE_IN) && std::fabs(r[i] - predict(i, prior, lm)) < (lm ? LM_GATE_IN : GATE_IN);
     n += use[i];
   }
   if (n < 1) return false;
@@ -70,11 +79,11 @@ bool solve(const double* r, Pose prior, Pose& out, double& rms) {
     double v[3] = {p.x, p.y, p.h}, v0[3] = {prior.x, prior.y, prior.h};
     for (int i = 0; i < ALIGN_N; i++) {
       if (!use[i]) continue;
-      double e = r[i] - predict(i, p), J[3];
+      double e = r[i] - predict(i, p, lm), J[3];
       for (int k = 0; k < 3; k++) {
         double w[3] = {v[0], v[1], v[2]};
         w[k] += 1e-3;
-        J[k] = (predict(i, {w[0], w[1], w[2]}) - predict(i, p)) / 1e-3;
+        J[k] = (predict(i, {w[0], w[1], w[2]}, lm) - predict(i, p, lm)) / 1e-3;
       }
       for (int a = 0; a < 3; a++) {
         for (int b = 0; b < 3; b++) A[a][b] += J[a] * J[b];
@@ -102,6 +111,7 @@ bool solve(const double* r, Pose prior, Pose& out, double& rms) {
       for (int b = a + 1; b < 3; b++) d[a] -= A[a][b] * d[b];
       d[a] /= A[a][a];
     }
+    for (double& v : d) v = std::fmax(-2.0, std::fmin(2.0, v));   // small steps: a reading that flips between a landmark and the wall must not throw it across the field
     p = {p.x + d[0], p.y + d[1], p.h + d[2]};
     if (std::fabs(d[0]) + std::fabs(d[1]) + std::fabs(d[2]) < 1e-4) break;
   }
@@ -109,13 +119,25 @@ bool solve(const double* r, Pose prior, Pose& out, double& rms) {
   int m = 0;
   for (int i = 0; i < ALIGN_N; i++)
     if (use[i]) {
-      double e = r[i] - predict(i, p);
+      double e = r[i] - predict(i, p, lm);
       ss += e * e;
       m++;
     }
   rms = std::sqrt(ss / m);
   out = p;
   return std::isfinite(rms) && rms < RMS_OK_IN;
+}
+
+// the START solve: the walls first, then the pins and cups on the walls as landmarks (they may only refine it, by up to LM_MAX_MOVE_IN)
+static bool solve_start(const double* r, Pose prior, Pose& out, double& rms) {
+  Pose p1, p2;
+  double rms1, rms2;
+  bool a = solve(r, prior, p1, rms1, false);
+  bool b = solve(r, a ? p1 : prior, p2, rms2, true);
+  if (b && (!a || std::hypot(p2.x - p1.x, p2.y - p1.y) < LM_MAX_MOVE_IN)) { out = p2; rms = rms2; return true; }
+  out = p1;
+  rms = rms1;
+  return a;
 }
 
 // median of a few readings of each sensor, in inches (-1 = nothing)
@@ -142,7 +164,7 @@ static void read_all(double* r, int samples) {
 static bool error(const double* r, double& ox, double& oy, double& oh, double& rms) {
   if (!std::isfinite(expected.x) || !std::isfinite(expected.y) || !std::isfinite(expected.h)) return false;
   Pose got;
-  if (!solve(r, expected, got, rms)) return false;
+  if (!solve_start(r, expected, got, rms)) return false;
   double dx = got.x - expected.x, dy = got.y - expected.y, h = expected.h * PI / 180;
   ox = dx * std::cos(h) - dy * std::sin(h);
   oy = dx * std::sin(h) + dy * std::cos(h);
@@ -175,7 +197,7 @@ bool field_start(Pose& out) {
   double r[ALIGN_N], rms;
   Pose got;
   read_all(r, 5);
-  if (solve(r, prior, got, rms)) out = got;
+  if (solve_start(r, prior, got, rms)) out = got;
   return true;
 }
 
