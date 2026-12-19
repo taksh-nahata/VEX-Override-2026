@@ -20,6 +20,7 @@ def run_code(code, start_pose=(0.0, 0.0, 0.0)):
     """Executes the generated lines. Returns (trace, stops): trace = [(x, y, heading)], stops = the pose after each motion command."""
     x, y, h = start_pose
     trace, stops = [(x, y, h)], []
+    run_code.starts = []   # [(heading error in deg at the start of each drive, the command)]
     body = code[code.index("{", code.index("void ")):]
     for cmd in re.split(r";\s*\n", body.replace("//", "\n//")):   # one statement at a time (comments are dropped below)
         cmd = " ".join(l.split("//")[0] for l in cmd.splitlines()).strip()
@@ -28,6 +29,9 @@ def run_code(code, start_pose=(0.0, 0.0, 0.0)):
             wps = re.findall(r"\{\{" + NUM + r"_in,\s*" + NUM + r"_in(?:,\s*" + NUM + r"_deg)?\},\s*ez::(fwd|rev),\s*(\d+)\}", cmd)
             if not wps:   # a single waypoint without the outer braces: {{x_in, y_in[, h_deg]}, dir, speed}
                 wps = re.findall(r"\{" + r"\{" + NUM + r"_in,\s*" + NUM + r"_in(?:,\s*" + NUM + r"_deg)?\},\s*ez::(fwd|rev),\s*(\d+)\}", cmd)
+            if wps:
+                a0 = P.bearing((x, y), (float(wps[0][0]), float(wps[0][1]))) + (180 if wps[0][3] == "rev" else 0)
+                run_code.starts.append((P.wrap(a0 - h), cmd[:36]))
             for i, (wx, wy, wh, d, _sp) in enumerate(wps):
                 wx, wy = float(wx), float(wy)
                 if math.hypot(wx - x, wy - y) < 1e-6:
@@ -98,6 +102,8 @@ def check(R, name="t", start=None, quiet=False):
         print(f"{'kp':>3} {'still':>5} {'events':<14} {'pos err in':>10} {'head err deg':>12}")
         for k, still, ev, pe, he in rows:
             print(f"{k:>3} {str(still):>5} {','.join(ev):<14} {pe:>10.2f} {he:>12.1f}")
+        bad = [(e, c) for e, c in run_code.starts if abs(e) > 20]
+        print(f"drives that start more than 20 deg off their heading: {len(bad)} of {len(run_code.starts)}" + "".join(f"\n   {e:+.0f} deg: {c}" for e, c in bad))
         print(f"path: mean {sum(dev) / len(dev):.2f} in, p95 {sorted(dev)[int(.95 * len(dev))]:.2f} in, worst {max(dev):.2f} in")
     return rows, dev, code
 

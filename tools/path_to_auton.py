@@ -39,6 +39,7 @@ SCORE_SPEED = 90              # speed into a goal
 LIFT_AFTER_IN = 4             # in: a lift raise during a drive starts after the robot has gone this far (past its speed-up)
 LIFT_STEP = 1.5              # in: lift changes smaller than this are ignored
 TURN_SPEED = 100
+TURN_FIX = 20                 # degrees: a drive that starts this far from the way it has to go first turns in place (you can curve out of a stop by hand, the robot's path-follower can't do it reliably)
 
 
 def wrap(a):
@@ -777,6 +778,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Fa
             if d0 is not None:
                 subs = split_cusps(R, d0, d1)
                 cmds, length = [], 0.0
+                cur_h = R.th[s] if start_turn else prev_pose[2]   # the way the robot faces when this drive starts
                 for si, (a0, a1) in enumerate(subs):
                     last = si == len(subs) - 1
                     p0 = (prev_pose[0], prev_pose[1]) if si == 0 else (R.x[a0], R.y[a0])
@@ -787,12 +789,17 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Fa
                     rev = dot < 0
                     if si == 0 and start_turn:
                         start_turn_cmd = (R.th[s], pts[1], rev)
+                    aim = next((q for q in pts[1:] if math.hypot(q[0] - pts[0][0], q[1] - pts[0][1]) >= 5), pts[-1])   # the way it has to head to start
+                    go = bearing(pts[0], aim) + (180 if rev else 0)
+                    if (si > 0 or not start_turn) and abs(wrap(go - cur_h)) > TURN_FIX:
+                        cmds += [f"chassis.pid_turn_set({num(wrap(go), 1)}_deg, {TURN_SPEED});   // it starts this drive {abs(wrap(go - cur_h)):.0f} deg off its heading: turns first", "chassis.pid_wait_quick_chain();"]
                     # the end: a heading that differs from the travel direction is a boomerang end. a pickup or score must face its target, so the bar is lower
                     back = next((p for p in reversed(pts[:-1]) if math.hypot(pts[-1][0] - p[0], pts[-1][1] - p[1]) >= 5), pts[0])
                     facing = bearing(back, pts[-1]) + (180 if rev else 0)
                     with_heading = last and not end_turn and abs(wrap(pose[2] - facing)) > (4 if pickup or score else HEADING_MIN)
                     seg_len = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:]))
                     length += seg_len
+                    cur_h = wrap(pose[2]) if with_heading else facing
                     fast = min(max_speed, 110 if seg_len > 30 else 100 if seg_len > 18 else 90 if seg_len > 10 else 80)
                     end_speed = (SLOW_SPEED if pickup else min(fast, SCORE_SPEED) if score else fast) if last else fast
                     wps, cum = [], 0.0
