@@ -46,7 +46,9 @@ void blit(int x0, int y0, int x1, int y1) {
   for (int y = 0; y < h; y++)
     for (int x = 0; x < w; x++) {
       std::uint16_t c = FIELD_565[(y0 - FY + y) * FIELD_PX + (x0 - FX + x)];
-      buf[y * w + x] = ((c >> 11) << 19 | (c >> 11) << 14) | ((c >> 5 & 63) << 10 | (c >> 5 & 63) << 4) | ((c & 31) << 3 | (c & 31) >> 2);   // 565 to 0x00RRGGBB
+      // 565 to 0x00RRGGBB, each channel stretched to 8 bits and dimmed to 60% so the green path and the white robot stand out
+      std::uint32_t r = (c >> 11) * 255 / 31, g = (c >> 5 & 63) * 255 / 63, b = (c & 31) * 255 / 31;
+      buf[y * w + x] = (r * 6 / 10) << 16 | (g * 6 / 10) << 8 | (b * 6 / 10);
     }
   pros::screen::copy_area(x0, y0, x1, y1, buf, w);
 }
@@ -56,6 +58,13 @@ void field() {
   pros::screen::erase();
   for (int y = FY; y < FY + FIELD_PX; y += 8)
     for (int x = FX; x < FX + FIELD_PX; x += 48) blit(x, y, x + 47, y + 7);
+}
+
+// the path is 2 px wide so it can be seen on the picture (the pen is set to TRACE before)
+void trace_line(int x0, int y0, int x1, int y1) {
+  pros::screen::draw_line(x0, y0, x1, y1);
+  pros::screen::draw_line(x0 + 1, y0, x1 + 1, y1);
+  pros::screen::draw_line(x0, y0 + 1, x1, y1 + 1);
 }
 
 struct Pt { int x, y; };
@@ -129,7 +138,7 @@ void draw() {
   for (int i = drawn; i < n; i++) {
     if (!recorder::row_pose(i, x, y, th)) break;
     to_field(x, y, th, fx, fy, fh);
-    pros::screen::draw_line(px(lx0), py(ly0), px(fx), py(fy));
+    trace_line(px(lx0), py(ly0), px(fx), py(fy));
     lx0 = fx;
     ly0 = fy;
     drawn = i + 1;
@@ -151,7 +160,7 @@ void draw() {
       to_field(bx, by, bt, p2, q2, r);
       int x0 = px(p), y0 = py(q), x1 = px(p2), y1 = py(q2);
       if (std::max(x0, x1) < bx0 || std::min(x0, x1) > bx1 || std::max(y0, y1) < by0 || std::min(y0, y1) > by1) continue;
-      pros::screen::draw_line(x0, y0, x1, y1);
+      trace_line(x0, y0, x1, y1);
     }
   }
   mark_x = nx;

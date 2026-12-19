@@ -177,7 +177,7 @@ void drive_with_anti_tip() {
   double lean = std::fabs(tilt) - LEAN_DEADBAND_DEG;
   double push = LEAN_PUSH_ON && lean > 0 ? BALANCE_SIGN * (tilt > 0 ? 1 : -1) * lean * BALANCE_GAIN * lift_t : 0;
 
-  if (!align::installed()) pros::screen::print(TEXT_MEDIUM, 4, "anti-tip: lift %.0f%%  push %.0f        ", lift_t * 100, push);   // row 4 is the alignment line when the wall sensors are on
+  if (!align::installed() && !livemap::active()) pros::screen::print(TEXT_MEDIUM, 4, "anti-tip: lift %.0f%%  push %.0f        ", lift_t * 100, push);   // row 4 is the alignment line when the wall sensors are on
   chassis.drive_set(std::clamp(fwd_now + turn + push, -127.0, 127.0), std::clamp(fwd_now - turn + push, -127.0, 127.0));
 }
 
