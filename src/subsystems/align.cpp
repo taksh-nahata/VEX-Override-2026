@@ -15,11 +15,35 @@ constexpr double MAX_USE_IN = 20;  // a reading farther than this is not used: t
 constexpr double RMS_OK_IN = 1.5; // the readings must agree with each other this well, or nothing is trusted
 constexpr double MAX_SHIFT_IN = 10, MAX_TURN_DEG = 12;   // a start error bigger than this is not corrected (the robot is just in the wrong place)
 constexpr double OK_IN = 0.5, OK_DEG = 1.5;             // inside this the screen says OK
-constexpr double HOLD = 1e-4;     // how hard the solution is held to the expected pose
-// LANDMARKS for the START solve: the 8 pins / cups on the field walls are known places (the field grid, same as PINS in path_to_auton.py), so a sensor that sees one
-// pins down its axis. pins are 1.6 in wide and cups 3.15 in, and which is where is not known: the near edge is taken at LM_R, a ray within LM_HIT of the middle hits.
-constexpr double LM_R = 1.2, LM_HIT = 1.6, LM_GATE_IN = 4, LM_MAX_USE_IN = 25, LM_MAX_MOVE_IN = 4;
-constexpr double LM_AT[8][2] = {{-23.62, 68.7}, {23.62, 68.7}, {-68.7, 23.62}, {68.7, 23.62}, {-68.7, -23.62}, {68.7, -23.62}, {-23.62, -68.7}, {23.62, -68.7}};
+constexpr double HOLD[3] = {1e-4, 1e-4, 0.1};   // how hard x, y, heading are held to the expected pose. heading is held hard: a left and a right sensor face opposite ways along one line, so together they can't see heading (it only shows up as noise in y), and the IMU knows it far better
+// LANDMARKS for the START solve: the items on the 4 walls, from the field CAD (Field Assembly.step, 2026-12-19), same as WALL_ITEMS in path_to_auton.py. At each of the 8 spots
+// (23.32 in either side of a wall's middle) there is a block of 3 cups (9.48 wide, 3.15 deep, 0 to 6.48 tall) with a PIN (3.16 wide, 3.02 deep, 3.35 to 9.84 tall) on the
+// middle cup, plus 4 corner match loaders. A ray hits a box only if the sensor's height (AlignSensor::z) is inside the box's height: the side sensors are above the cups, so they see the pins.
+constexpr double LM_GATE_IN = 4, LM_MAX_USE_IN = 25, LM_MAX_MOVE_IN = 4;
+struct Box { double x0, x1, y0, y1, z0, z1; };
+static constexpr int N_BOX = 8 * 2 + 4;
+static const Box* boxes() {
+  static Box b[N_BOX];
+  static bool built = false;
+  if (!built) {
+    int n = 0;
+    const int side[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    for (const auto& s : side)
+      for (double c : {-23.32, 23.32})
+        for (int k = 0; k < 2; k++) {
+          double depth = k ? 3.02 : 3.15, width = k ? 3.16 : 9.48, z0 = k ? 3.35 : 0.0, z1 = k ? 9.84 : 6.48;
+          double tx = -s[1], ty = s[0];
+          double ax = s[0] * FIELD_HALF_IN + tx * (c - width / 2), ay = s[1] * FIELD_HALF_IN + ty * (c - width / 2);
+          double bx = s[0] * (FIELD_HALF_IN - depth) + tx * (c + width / 2), by = s[1] * (FIELD_HALF_IN - depth) + ty * (c + width / 2);
+          b[n++] = {std::fmin(ax, bx), std::fmax(ax, bx), std::fmin(ay, by), std::fmax(ay, by), z0, z1};
+        }
+    for (int sx = -1; sx <= 1; sx += 2)
+      for (int sy = -1; sy <= 1; sy += 2)
+        b[n++] = {std::fmin(sx * 66.46, sx * 70.2), std::fmax(sx * 66.46, sx * 70.2), std::fmin(sy * 56.35, sy * 61.18), std::fmax(sy * 56.35, sy * 61.18), 0.0, 14.1};
+    built = true;
+  }
+  return b;
+}
 
 Pose expected = {NAN, NAN, NAN};
 static pros::Distance* sensors[ALIGN_N];
@@ -45,12 +69,24 @@ int raw_mm(int i) {
 }
 
 // how far a ray from (px, py) pointing at ang_deg goes before it hits a wall
-static double cast(double px, double py, double ang_deg, bool lm) {
+static double cast(double px, double py, double ang_deg, bool lm, double z) {
   double a = ang_deg * PI / 180, dx = std::sin(a), dy = std::cos(a), t = 1e9;
   if (lm)
-    for (const auto& c : LM_AT) {   // the walls' pins and cups: the ray stops at the first one it hits
-      double ox = c[0] - px, oy = c[1] - py, b = ox * dx + oy * dy, cross2 = ox * ox + oy * oy - b * b;
-      if (b > 0 && cross2 < LM_HIT * LM_HIT) t = std::fmin(t, b - std::sqrt(std::fmax(LM_R * LM_R - cross2, 0.0)));
+    for (int i = 0; i < N_BOX; i++) {   // the wall items: the ray stops at the first box at the sensor's height that it enters
+      const Box& b = boxes()[i];
+      if (z < b.z0 || z > b.z1) continue;
+      double lo = -1e9, hi = 1e9;
+      const double p0[2] = {px, py}, d0[2] = {dx, dy}, a0[2] = {b.x0, b.y0}, a1[2] = {b.x1, b.y1};
+      for (int k = 0; k < 2; k++) {
+        if (std::fabs(d0[k]) < 1e-9) {
+          if (p0[k] < a0[k] || p0[k] > a1[k]) lo = 1e9, hi = -1e9;
+        } else {
+          double u = (a0[k] - p0[k]) / d0[k], v = (a1[k] - p0[k]) / d0[k];
+          lo = std::fmax(lo, std::fmin(u, v));
+          hi = std::fmin(hi, std::fmax(u, v));
+        }
+      }
+      if (lo > 0 && lo <= hi) t = std::fmin(t, lo);
     }
   if (dx > 1e-9) t = std::fmin(t, (FIELD_HALF_IN - px) / dx);
   else if (dx < -1e-9) t = std::fmin(t, (-FIELD_HALF_IN - px) / dx);
@@ -62,7 +98,7 @@ static double cast(double px, double py, double ang_deg, bool lm) {
 static double predict(int i, const Pose& p, bool lm = false) {
   double h = p.h * PI / 180;
   const AlignSensor& s = ALIGN_SENSORS[i];
-  return cast(p.x + s.x * std::cos(h) + s.y * std::sin(h), p.y - s.x * std::sin(h) + s.y * std::cos(h), p.h + s.deg, lm);
+  return cast(p.x + s.x * std::cos(h) + s.y * std::sin(h), p.y - s.x * std::sin(h) + s.y * std::cos(h), p.h + s.deg, lm, s.z);
 }
 
 bool solve(const double* r, Pose prior, Pose& out, double& rms, bool lm) {
@@ -91,8 +127,8 @@ bool solve(const double* r, Pose prior, Pose& out, double& rms, bool lm) {
       }
     }
     for (int a = 0; a < 3; a++) {
-      A[a][a] += HOLD;
-      A[a][3] -= HOLD * (v[a] - v0[a]);
+      A[a][a] += HOLD[a];
+      A[a][3] -= HOLD[a] * (v[a] - v0[a]);
     }
     for (int c = 0; c < 3; c++) {   // gaussian elimination
       int m = c;
@@ -143,7 +179,7 @@ static bool solve_start(const double* r, Pose prior, Pose& out, double& rms) {
 // the START solve for a robot put down by hand, up to START_SEARCH_IN from where it should be: try every pose on a grid around the expected one, score each by how
 // well the walls AND the pins/cups on them explain the readings (a reading that matches nothing costs a fixed amount, so one bad sensor can't win), then refine the
 // best with solve(). a start 4 in off is no longer "too far" for the landmark pass the way it was when the landmarks could only nudge the wall solve by 4 in.
-constexpr double START_SEARCH_IN = 10, START_SEARCH_DEG = 8, GRID_IN = 0.5, GRID_DEG = 2, CAP_IN = 3;
+constexpr double START_SEARCH_IN = 10, START_SEARCH_DEG = 0, GRID_IN = 0.5, GRID_DEG = 2, CAP_IN = 3;
 static bool solve_start_wide(const double* r, Pose prior, Pose& out, double& rms) {
   Pose best = prior;
   double best_c = 1e18;

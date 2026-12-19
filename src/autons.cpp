@@ -399,8 +399,8 @@ void third_auton() {
 
 // made by tools/path_to_auton.py from a 59.2 s recording, 9 key points. check every number on the robot
 // 1 run(s) averaged; nothing snapped to the field (off: the claw position is not measured yet; --snap turns it on)
-// start measured with the wall sensors: 0.2 in and +0.0 deg from the one you gave (readings agree within 0.00 in)
-// register it in auton_options (main.cpp):  {"fourth_auton", fourth_auton, toggles::BLUE, {62.4, 11.1, 270.0}},   // the wall sensors line the robot up with this
+// start measured with the wall sensors: 0.0 in and +0.0 deg from the one you gave (readings agree within 0.08 in)
+// register it in auton_options (main.cpp):  {"fourth_auton", fourth_auton, toggles::BLUE, {62.4, 10.3, 270.0}},   // the wall sensors line the robot up with this
 void fourth_auton() {
   align::start();  // starting pose: shifts the odom by what the wall sensors measure off the start in the list, or 0, 0, 0 without them
   auton::flip_toggles();   // you spun the toggle here: flips it to the auton's color

@@ -360,7 +360,7 @@ def bearing(p, q):   # degrees, 0 = +y (forward), clockwise positive, like the o
 # 600 / 1200 / 1745 mm grid from EZPATH's src/game/games/override.ts (it matches the planner screenshot; the manual's Appendix A only has them in
 # pictures). Its 20 pin/cup spots are a "representative" layout: CHECK against the real field setup. The 4 clusters (-24,24 / 24,-24 / -48,48 / 48,-48)
 # are the cluster centers. Toggles are not snapped.
-A, B, C = 23.62, 47.24, 68.70   # 600, 1200 and 1745 mm
+A, B, C = 23.32, 46.64, 68.63   # the field CAD (Field Assembly.step, 2026-12-19): stacks every 23.32 in, goals at 46.64, a wall item's middle 68.63 (its depth 3.15 against the 70.2 wall)
 PINS = [(-A, C), (A, C), (-B, B), (B, B), (-C, A), (-A, A), (0, A), (A, A), (C, A),
         (-A, 0), (A, 0), (-C, -A), (-A, -A), (0, -A), (A, -A), (C, -A), (-B, -B), (B, -B), (-A, -C), (A, -C)]
 GOALS = [("center goal 8.7in", 0, 0), ("neutral goal 5.8in", -A, B), ("neutral goal 5.8in", -B, A),
@@ -391,23 +391,58 @@ def ahead(st, pose, p):   # how far p is in front of the robot, and to the side 
 # the robot is never put on the start spot exactly, and this finds where it really was, so the pickups snap to the right place and several readings
 # can be put in one frame.
 FIELD_HALF = 70.2     # in, half of the 140.4 in inside wall-to-wall (portable perimeter; 140.5 for the metal one)
-GATE, RMS_OK, HOLD = 12, 1.5, 1e-4
-LANDMARK_R = 1.2   # in: the pins and cups on the wall are known places. pins are 1.6 in wide and cups 3.15 in (the game manual) and I don't know which sits where, so the middle
-LANDMARKS = [(x, y, LANDMARK_R) for x, y in PINS if max(abs(x), abs(y)) > 60]   # the 8 items on the walls
-LM_HIT = 1.6      # in: a ray this close to a landmark's middle counts as hitting it (cup or pin: the near edge is taken at LANDMARK_R)
+GATE, RMS_OK, HOLD = 12, 1.5, (1e-4, 1e-4, 0.1)   # HOLD: how hard x, y, heading are held to the expected pose. heading is held hard: a left and a right sensor face opposite ways along one line, so together they cannot see heading (it only shows up as noise in y), and the IMU knows it far better
+# THE WALL ITEMS, from the field CAD (Field Assembly.step, 2026-12-19). Each of the 8 spots (23.32 in either side of a wall's middle) is a block of 3 cups, 9.48 in wide and 3.15
+# deep, 0 to 6.48 in tall, with a PIN (3.16 wide, 3.02 deep, 3.35 to 9.84 in tall) on the middle cup. A sensor sees whichever is at its height, so each item is a box with a height.
+# The 4 corner match loaders are boxes too. (x0, x1, y0, y1, z0, z1), inches from the field center, z from the floor.
+def _wall_boxes():
+    out, H = [], 70.2
+    for nx, ny in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        tx, ty = -ny, nx
+        for c in (-23.32, 23.32):
+            for depth, width, z0, z1 in ((3.15, 9.48, 0.0, 6.48), (3.02, 3.16, 3.35, 9.84)):
+                p1 = (nx * H + tx * (c - width / 2), ny * H + ty * (c - width / 2))
+                p2 = (nx * (H - depth) + tx * (c + width / 2), ny * (H - depth) + ty * (c + width / 2))
+                out.append((min(p1[0], p2[0]), max(p1[0], p2[0]), min(p1[1], p2[1]), max(p1[1], p2[1]), z0, z1))
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            out.append((min(sx * 66.46, sx * 70.2), max(sx * 66.46, sx * 70.2), min(sy * 56.35, sy * 61.18), max(sy * 56.35, sy * 61.18), 0.0, 14.1))
+    return out
+
+
+WALL_ITEMS = _wall_boxes()
+LANDMARKS = WALL_ITEMS   # what solve_pose is given as "circles" for the start solve
+FLOOR_Z = 1.24   # the robot CAD's z = 0 is 1.24 in above the floor (its lowest point, the wheel bottoms, is at -1.24)
+SENSOR_Z = {180: 3.10 + FLOOR_Z, 90: 6.05 + FLOOR_Z, 270: 6.05 + FLOOR_Z}   # lens height above the floor by the way the sensor faces (the CAD); the side sensors clear the cups (6.48) and see the pins
 LM_GATE, LM_MAX_USE, LM_MAX_MOVE = 4, 25, 4   # in: with the pose already close, a reading must match a landmark within 4 in, and one up to 25 in away is used
 MAX_USE = 20   # in: a reading farther than this is not used. the sensor is about +-15 mm under 200 mm but about 5% above it (3 in at 60 in), worse than the odom
 MAX_START_SHIFT, MAX_START_TURN = 10, 12   # a bigger error than this is not believed or corrected
 
 
-def cast(px, py, ang, circles=()):
+def cast(px, py, ang, circles=(), z=3.0):
     a, t = math.radians(ang), 1e9
     dx, dy = math.sin(a), math.cos(a)
-    for cx, cy, r in circles:   # landmarks: a ray stops at the first one it hits
+    for c in circles:
+        if len(c) == 6:   # a box (x0, x1, y0, y1, z0, z1): the ray hits it if the sensor is at its height
+            x0, x1, y0, y1, z0, z1 = c
+            if not z0 <= z <= z1:
+                continue
+            lo, hi = -1e9, 1e9
+            for p0, d0, a0, a1 in ((px, dx, x0, x1), (py, dy, y0, y1)):
+                if abs(d0) < 1e-9:
+                    if p0 < a0 or p0 > a1:
+                        lo, hi = 1e9, -1e9
+                else:
+                    u, v = (a0 - p0) / d0, (a1 - p0) / d0
+                    lo, hi = max(lo, min(u, v)), min(hi, max(u, v))
+            if lo > 0 and lo <= hi:
+                t = min(t, lo)
+            continue
+        cx, cy, r = c   # a circle (the goals and pins of sim_walls.py)
         ox, oy = cx - px, cy - py
         b = ox * dx + oy * dy
-        cross2 = ox * ox + oy * oy - b * b   # how far the ray passes from the middle, squared
-        if b > 0 and cross2 < LM_HIT ** 2: t = min(t, b - math.sqrt(max(r * r - cross2, 0.0)))
+        cross2 = ox * ox + oy * oy - b * b
+        if b > 0 and cross2 < r * r: t = min(t, b - math.sqrt(max(r * r - cross2, 0.0)))
     if dx > 1e-9: t = min(t, (FIELD_HALF - px) / dx)
     elif dx < -1e-9: t = min(t, (-FIELD_HALF - px) / dx)
     if dy > 1e-9: t = min(t, (FIELD_HALF - py) / dy)
@@ -417,7 +452,7 @@ def cast(px, py, ang, circles=()):
 
 def predict(s, p, circles=()):   # what a sensor s = (x, y, deg) on the robot reads at field pose p = (x, y, heading)
     h = math.radians(p[2])
-    return cast(p[0] + s[0] * math.cos(h) + s[1] * math.sin(h), p[1] - s[0] * math.sin(h) + s[1] * math.cos(h), p[2] + s[2], circles)
+    return cast(p[0] + s[0] * math.cos(h) + s[1] * math.sin(h), p[1] - s[0] * math.sin(h) + s[1] * math.cos(h), p[2] + s[2], circles, SENSOR_Z.get(int(round(s[2])) % 360, 3.0 + FLOOR_Z))
 
 
 def solve_pose(sensors, r, prior, circles=(), gate=None, max_use=None):
@@ -437,8 +472,8 @@ def solve_pose(sensors, r, prior, circles=(), gate=None, max_use=None):
                     A[a][b] += J[a] * J[b]
                 A[a][3] += J[a] * e
         for a in range(3):
-            A[a][a] += HOLD
-            A[a][3] -= HOLD * (p[a] - prior[a])
+            A[a][a] += HOLD[a]
+            A[a][3] -= HOLD[a] * (p[a] - prior[a])
         for c in range(3):
             m = max(range(c, 3), key=lambda a: abs(A[a][c]))
             A[c], A[m] = A[m], A[c]
@@ -458,7 +493,7 @@ def solve_pose(sensors, r, prior, circles=(), gate=None, max_use=None):
     return (tuple(p), rms) if rms < RMS_OK else None
 
 
-START_SEARCH_IN, START_SEARCH_DEG, GRID_IN, GRID_DEG, CAP_IN = 10, 8, 0.5, 2, 3   # same as align.cpp solve_start_wide
+START_SEARCH_IN, START_SEARCH_DEG, GRID_IN, GRID_DEG, CAP_IN = 10, 0, 0.5, 2, 3   # same as align.cpp solve_start_wide
 
 
 def solve_start_wide(sensors, r, prior):
@@ -466,7 +501,7 @@ def solve_start_wide(sensors, r, prior):
     (a reading that matches nothing costs a fixed amount), the best is refined. Same as align.cpp. Returns ((x, y, heading), rms) or None."""
     best, best_c = tuple(prior), 1e18
     n = int(round(START_SEARCH_IN / GRID_IN))
-    m = int(round(START_SEARCH_DEG / GRID_DEG))
+    m = int(round(START_SEARCH_DEG / GRID_DEG))   # 0: heading is not searched, see HOLD
     for ix in range(-n, n + 1):
         for iy in range(-n, n + 1):
             for ih in range(-m, m + 1):
@@ -1201,13 +1236,13 @@ def selftest():
     vcode = convert(Rec(vr), "vee_test")
     assert "ez::rev" in vcode and "ez::fwd" in vcode and "changes direction" in vcode, vcode
 
-    # field snapping: start at field (25.5, -10) facing up. the pickup at odom (0, 30) is field (25.5, 20): the pin at (23.62, 23.62) is 3.6 in ahead, 1.9 in to the side
+    # field snapping: start at field (25.5, -10) facing up. the pickup at odom (0, 30) is field (25.5, 20): the pin at (23.32, 23.32) is 3.3 in ahead, 1.8 in to the side
     st = (25.5, -10, 0)
     assert all(abs(a - b) < 1e-9 for a, b in zip(from_field(st, *to_field(st, 3, 4, 0)[:2]), (3, 4)))
     sys.argv.append("--snap")
     snapped = convert(Rec(rows), "snap_test", start=st)
     sys.argv.remove("--snap")
-    assert "pickup: pin at (23.62, 23.62)" in snapped and ("-2_in, 30_in" in snapped or "-1.9_in, 30_in" in snapped), snapped
+    assert "pickup: pin at (23.32, 23.32)" in snapped and any(f"{v}_in, 30_in" in snapped for v in ("-2", "-1.9", "-2.2", "-2.1")), snapped
     assert "no single field element" in snapped, "the open at no goal is kept as recorded"
     # more readings: a second run 2 in to the right is averaged, one with different claw events is skipped
     shifted = Rec([[r[0], r[1] + 2, r[2], r[3], r[4], r[5]] for r in rows])
@@ -1256,7 +1291,7 @@ def selftest():
     assert "LOST DATA" in buf.getvalue() and "fastest that lost nothing: 3 ms per row with blocking" in buf.getvalue(), buf.getvalue()
     # wall sensors: readings made from a known pose give it back from a rough prior, and something blocking one sensor is ignored
     sens = [(-3, -6, 180), (3, -6, 180), (-7, 0, 270)]
-    true = (-60.0, -50.0, 2.0)
+    true = (-60.0, -50.0, 0.0)   # heading is held to the prior (nothing on the robot can see it), so the test pose is square
     r = [predict(s, true) for s in sens]
     got, rms = solve_pose(sens, r, (-59.0, -49.5, 0.0))
     assert all(abs(a - b) < 0.1 for a, b in zip(got, true)), got
@@ -1273,7 +1308,7 @@ def selftest():
     assert "start measured with the wall sensors" in code and "align::start();" in code and "register it in auton_options" in code, code
     m = re.search(r'sens_test, toggles::BLUE, \{(-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\}', code)
     assert m and all(abs(float(a) - b) < tol for a, b, tol in zip(m.groups(), true, (0.15, 0.15, 0.5))), code   # the sensors read whole mm: 0.4 deg at 6 in apart
-    other_true = (-61.0, -50.0, 2.0)   # started 1 in to the left, so its odom is 1 in to the right of where the first run's is: the same spot, different numbers
+    other_true = (-61.0, -50.0, 0.0)   # started 1 in to the left, so its odom is 1 in to the right of where the first run's is: the same spot, different numbers
     rec2 = Rec([[r6[0], r6[1] + 1, *r6[2:]] + [round(predict(s, other_true) * 25.4) for s in sens] for r6 in rows])
     rec2.sensors = sens
     merged = convert(rec, "sens_merge", start=(-59.0, -49.5, 0.0), extra=[rec2])
