@@ -357,7 +357,7 @@ void second_auton() {
 // made by tools/path_to_auton.py from a 43.6 s recording, 7 key points. check every number on the robot
 // 1 run(s) averaged; nothing snapped to the field (off: the claw position is not measured yet; --snap turns it on)
 // no wall sensor data in the recording
-// register it in auton_options (main.cpp):  {"third_auton", third_auton, toggles::BLUE, {62.0, 8.2, 270.0}},   // the wall sensors line the robot up with this
+// register it in auton_options (main.cpp):  {"third_auton", third_auton, toggles::BLUE, {62.3, 6.0, 270.0}},   // the wall sensors line the robot up with this
 void third_auton() {
   align::start();  // starting pose: shifts the odom by what the wall sensors measure off the start in the list, or 0, 0, 0 without them
   auton::flip_toggles();   // you spun the toggle here: flips it to the auton's color
@@ -368,10 +368,12 @@ void third_auton() {
                         {{9.3_in, 13.1_in, 89_deg}, ez::fwd, 90}}, true);
   auton::lift_after(4, 8.3);   // raises once it is cruising
   chassis.pid_wait();
+  align::fix();   // a wall is in sensor range here: moves the odom toward what the sensors read (Kalman gain, align.cpp)
   lift::move_to(4.3, 800, 1.5);
   claw::open();
   chassis.pid_odom_set({{-2.7_in, 12.8_in}, ez::rev, 90}, true);
   chassis.pid_wait();
+  align::fix();   // a wall is in sensor range here: moves the odom toward what the sensors read (Kalman gain, align.cpp)
   claw::close();  // pulls in while it drives to the pickup
   chassis.pid_odom_set({{-6.9_in, 12.6_in}, ez::rev, 80}, true);
   chassis.pid_wait();   // it changes direction here: a full stop

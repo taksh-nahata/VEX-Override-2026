@@ -244,9 +244,54 @@ static void snap_task() {
   }
 }
 
+// FIX: the generated code calls this at the stops that are near a wall. nobody is standing there, so the sensors are read (median of 5; only readings under
+// 20 in count, the walls first and then the pins / cups on them) and the odom is moved toward them by a KALMAN GAIN: how much the odom is doubted (it grows with the
+// distance driven since the last fix, FIX_DRIFT per inch) against how much one reading is (FIX_SENSOR_IN). a young odom barely moves, an old one follows the walls.
+// position only (the IMU keeps the heading). tools/sim_walls.py: neutral at 1% odom drift, better at 3% and up. every fix prints FIX,<ms>,<dx>,<dy> (inches, field frame).
+constexpr double FIX_MAX_IN = 4, FIX_SENSOR_IN = 0.8, FIX_BASE_IN = 0.3, FIX_DRIFT = 0.015;
+static bool origin_ok = false;
+static double fix_x = 0, fix_y = 0;   // where the odom was at the last fix (or the start)
+
+bool fix() {
+  if (!installed() || !origin_ok) return false;
+  double x = chassis.odom_x_get(), y = chassis.odom_y_get(), t = chassis.odom_theta_get();
+  double h0 = snap_origin.h * PI / 180;
+  Pose prior = {snap_origin.x + x * std::cos(h0) + y * std::sin(h0), snap_origin.y - x * std::sin(h0) + y * std::cos(h0), snap_origin.h + t};
+  double r[ALIGN_N];
+  read_all(r, 5);
+  bool any = false;
+  for (int i = 0; i < ALIGN_N; i++) {
+    if (std::fabs(std::remainder(prior.h + ALIGN_SENSORS[i].deg, 90.0)) > SNAP_MAX_OFF_DEG) r[i] = -1;   // not square to a wall: reads garbage
+    any = any || (r[i] > 0 && r[i] < MAX_USE_IN);
+  }
+  Pose got;
+  double rms;
+  if (!any || !solve_start(r, prior, got, rms)) {
+    std::printf("FIX,%lu,none\n", static_cast<unsigned long>(pros::millis()));
+    return false;
+  }
+  double dfx = got.x - prior.x, dfy = got.y - prior.y;
+  if (std::hypot(dfx, dfy) > FIX_MAX_IN) {
+    std::printf("FIX,%lu,rejected,%.2f,%.2f\n", static_cast<unsigned long>(pros::millis()), dfx, dfy);   // more likely a goal or a robot in front of the wall than the odom being that far off
+    return false;
+  }
+  double since = std::hypot(x - fix_x, y - fix_y);
+  double so = FIX_BASE_IN * FIX_BASE_IN + FIX_DRIFT * FIX_DRIFT * since * since;
+  double g = so / (so + FIX_SENSOR_IN * FIX_SENSOR_IN);
+  chassis.odom_xyt_set(x + g * (dfx * std::cos(h0) - dfy * std::sin(h0)), y + g * (dfx * std::sin(h0) + dfy * std::cos(h0)), t);
+  fix_x = chassis.odom_x_get();
+  fix_y = chassis.odom_y_get();
+  std::printf("FIX,%lu,%.2f,%.2f,gain %.2f\n", static_cast<unsigned long>(pros::millis()), dfx, dfy, g);
+  return true;
+}
+
 // first line of a generated auton: sets the odom, then starts logging the run (the replay log, see recorder.cpp)
 void start() {
   set_start_pose();
+  origin_ok = std::isfinite(expected.x) && std::isfinite(expected.y) && std::isfinite(expected.h);
+  if (origin_ok) snap_origin = expected;
+  fix_x = chassis.odom_x_get();
+  fix_y = chassis.odom_y_get();
   if (std::isfinite(expected.x) && std::isfinite(expected.y) && std::isfinite(expected.h)) snap_begin(expected);
   recorder::replay_begin();
 }

@@ -512,6 +512,21 @@ def true_start(R, prior):
 NAMES = {0: 'front', 90: 'right', 180: 'back', 270: 'left'}
 
 
+CAD_SENSORS = [(0.25, -6.91, 180.0), (8.21, -6.54, 90.0), (-8.02, -6.60, 270.0)]   # globals.hpp ALIGN_SENSORS: used when a recording does not carry its own
+FIX_OFF_DEG = 25   # a sensor more than this far from square to a wall reads garbage
+
+
+def fixable(R, st, pose):
+    """Can the wall sensors read something useful at this key point (a wall within MAX_USE in, the sensor square to it)? Then the generated code calls align::fix() there."""
+    f = to_field(st, *pose)
+    for sx, sy, sd in (R.sensors or CAD_SENSORS):
+        if abs(((f[2] + sd + 45) % 90) - 45) > FIX_OFF_DEG:
+            continue
+        if 0.8 < predict((sx, sy, sd), f) < MAX_USE:
+            return True
+    return False
+
+
 def mark_report(R, st):
     """The marks after the start: what the wall sensors say about the odom at that key point. Printed only (comments): it is the real measurement of how far the odom
     drifts, which says whether correcting the odom while the auton runs would help. Returns the comment lines."""
@@ -867,6 +882,8 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Fa
                 out += [TURN_WAIT]
             out += post_turn
 
+        if start and K["still"] and 0 < k < len(kps) - 1 and fixable(R, start, pose):
+            out.append("align::fix();   // a wall is in sensor range here: moves the odom toward what the sensors read (Kalman gain, align.cpp)")
         # what happens at this key point, in the order it happened
         acts = [(i, kind) for i, kind in K["events"]]
         base = commanded
@@ -1147,6 +1164,7 @@ def selftest():
     mrec.sensors = sens
     mp, mnote = true_start(mrec, (61.95, 8.25, 270.0))
     assert mp and abs(mp[0] - truth[0]) < 0.3, (mp, mnote)
+    assert fixable(mrec, truth, (0, 0, 0)) and not fixable(mrec, (0.0, 0.0, 0.0), (0, 0, 0)), "fix only where a wall is in range"
     late = Rec([[r[0], r[1], r[2], r[3], r[4], r[5] | (8 if 40 <= i < 50 else 0), *r[6:]] if True else r for i, r in enumerate(mrows)])
     late.mark = [1 if 60 <= i < 70 else 0 for i in range(80)]
     late.sensors = sens
