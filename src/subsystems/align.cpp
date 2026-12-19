@@ -13,7 +13,7 @@ constexpr double PI = 3.14159265358979;
 constexpr double GATE_IN = 12;     // a reading this far from what the expected pose predicts is something else (a goal, a pin, a robot): ignored
 constexpr double MAX_USE_IN = 20;  // a reading farther than this is not used: the sensor is about +-15 mm under 200 mm but about 5% above it (3 in at 60 in), worse than the odom (tools/sim_walls.py)
 constexpr double RMS_OK_IN = 1.5; // the readings must agree with each other this well, or nothing is trusted
-constexpr double MAX_SHIFT_IN = 6, MAX_TURN_DEG = 12;   // a start error bigger than this is not corrected (the robot is just in the wrong place)
+constexpr double MAX_SHIFT_IN = 10, MAX_TURN_DEG = 12;   // a start error bigger than this is not corrected (the robot is just in the wrong place)
 constexpr double OK_IN = 0.5, OK_DEG = 1.5;             // inside this the screen says OK
 constexpr double HOLD = 1e-4;     // how hard the solution is held to the expected pose
 // LANDMARKS for the START solve: the 8 pins / cups on the field walls are known places (the field grid, same as PINS in path_to_auton.py), so a sensor that sees one
@@ -140,6 +140,33 @@ static bool solve_start(const double* r, Pose prior, Pose& out, double& rms) {
   return a;
 }
 
+// the START solve for a robot put down by hand, up to START_SEARCH_IN from where it should be: try every pose on a grid around the expected one, score each by how
+// well the walls AND the pins/cups on them explain the readings (a reading that matches nothing costs a fixed amount, so one bad sensor can't win), then refine the
+// best with solve(). a start 4 in off is no longer "too far" for the landmark pass the way it was when the landmarks could only nudge the wall solve by 4 in.
+constexpr double START_SEARCH_IN = 10, START_SEARCH_DEG = 8, GRID_IN = 0.5, GRID_DEG = 2, CAP_IN = 3;
+static bool solve_start_wide(const double* r, Pose prior, Pose& out, double& rms) {
+  Pose best = prior;
+  double best_c = 1e18;
+  int inl = 0;
+  for (double dx = -START_SEARCH_IN; dx <= START_SEARCH_IN; dx += GRID_IN)
+    for (double dy = -START_SEARCH_IN; dy <= START_SEARCH_IN; dy += GRID_IN)
+      for (double dh = -START_SEARCH_DEG; dh <= START_SEARCH_DEG; dh += GRID_DEG) {
+        Pose p = {prior.x + dx, prior.y + dy, prior.h + dh};
+        double c = 0.002 * (dx * dx + dy * dy + dh * dh);   // ties (a direction no sensor sees) go to the expected pose
+        for (int i = 0; i < ALIGN_N; i++)
+          if (r[i] > 0 && r[i] < LM_MAX_USE_IN) {
+            double e = r[i] - predict(i, p, true);
+            c += std::fmin(e * e, CAP_IN * CAP_IN);
+          }
+        if (c < best_c) best_c = c, best = p;
+      }
+  inl = 0;
+  for (int i = 0; i < ALIGN_N; i++)
+    if (r[i] > 0 && r[i] < LM_MAX_USE_IN && std::fabs(r[i] - predict(i, best, true)) < 1.5) inl++;
+  if (inl >= 1 && solve(r, best, out, rms, true)) return true;
+  return solve_start(r, prior, out, rms);   // nothing fit: the old walls-first solve around the expected pose
+}
+
 // median of a few readings of each sensor, in inches (-1 = nothing)
 static void read_all(double* r, int samples) {
   for (int i = 0; i < ALIGN_N; i++) r[i] = -1;
@@ -161,10 +188,11 @@ static void read_all(double* r, int samples) {
 }
 
 // the robot's pose relative to where it should be, in the start frame of the auton (x right, y forward, heading): what the odom has to be set to
-static bool error(const double* r, double& ox, double& oy, double& oh, double& rms) {
+static bool error(const double* r, double& ox, double& oy, double& oh, double& rms, Pose* field = nullptr) {
   if (!std::isfinite(expected.x) || !std::isfinite(expected.y) || !std::isfinite(expected.h)) return false;
   Pose got;
-  if (!solve_start(r, expected, got, rms)) return false;
+  if (!solve_start_wide(r, expected, got, rms)) return false;
+  if (field) *field = got;
   double dx = got.x - expected.x, dy = got.y - expected.y, h = expected.h * PI / 180;
   ox = dx * std::cos(h) - dy * std::sin(h);
   oy = dx * std::sin(h) + dy * std::cos(h);
@@ -174,9 +202,10 @@ static bool error(const double* r, double& ox, double& oy, double& oh, double& r
 
 static void set_start_pose() {
   double r[ALIGN_N], ox, oy, oh, rms;
+  Pose got_field = {0, 0, 0};
   bool have = installed();
   if (have) read_all(r, 5);
-  if (!have || !error(r, ox, oy, oh, rms)) {
+  if (!have || !error(r, ox, oy, oh, rms, &got_field)) {
     chassis.odom_xyt_set(0.0, 0.0, 0.0);
     return;
   }
@@ -186,7 +215,7 @@ static void set_start_pose() {
     return;
   }
   chassis.odom_xyt_set(ox, oy, oh);
-  pros::screen::print(TEXT_MEDIUM, 4, "ALIGN corrected x %+.1f y %+.1f turn %+.1f        ", ox, oy, oh);
+  pros::screen::print(TEXT_MEDIUM, 4, "START x %.1f y %.1f h %.0f (moved %.1f in)      ", got_field.x, got_field.y, std::fmod(got_field.h + 360, 360), std::hypot(ox, oy));
 }
 
 bool field_start(Pose& out) {   // the nominal start: the selected auton's, or the default one
@@ -299,17 +328,14 @@ void start() {
 void line(char* buf, std::size_t n) {
   double r[ALIGN_N], ox, oy, oh, rms;
   read_all(r, 1);
-  if (!error(r, ox, oy, oh, rms)) {
+  Pose f = {0, 0, 0};
+  if (!error(r, ox, oy, oh, rms, &f)) {
     std::snprintf(buf, n, "ALIGN %s  mm %d %d %d        ", std::isfinite(expected.x) ? "no good reading" : "no start pose", raw_mm(0), raw_mm(1), raw_mm(2));
     return;
   }
-  if (std::hypot(ox, oy) < OK_IN && std::fabs(oh) < OK_DEG) {
-    std::snprintf(buf, n, "ALIGN OK  (off %.1f in %.1f deg)        ", std::hypot(ox, oy), oh);
-    return;
-  }
-  // the robot is at (ox, oy) from where it should be: say how to move it back
-  std::snprintf(buf, n, "ALIGN %s %.1f %s %.1f turn %s %.1f        ", ox > 0 ? "left" : "right", std::fabs(ox), oy > 0 ? "back" : "fwd", std::fabs(oy),
-                oh > 0 ? "ccw" : "cw", std::fabs(oh));
+  // where the sensors say the robot is, on the field (x right, y up, heading 0 = up the map): you look at it and say whether that is about right
+  std::snprintf(buf, n, "SEES x %.1f y %.1f h %.0f  off %.1f in%s        ", f.x, f.y, std::fmod(f.h + 360, 360), std::hypot(ox, oy),
+                std::hypot(ox, oy) < OK_IN && std::fabs(oh) < OK_DEG ? " OK" : "");
 }
 
 }  // namespace align

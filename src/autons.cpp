@@ -396,3 +396,40 @@ void third_auton() {
   chassis.pid_odom_set({{20.2_in, 30.7_in}, ez::rev, 80}, true);
   chassis.pid_wait();
 }
+
+// made by tools/path_to_auton.py from a 59.2 s recording, 9 key points. check every number on the robot
+// 1 run(s) averaged; nothing snapped to the field (off: the claw position is not measured yet; --snap turns it on)
+// start measured with the wall sensors: 0.2 in and +0.0 deg from the one you gave (readings agree within 0.00 in)
+// register it in auton_options (main.cpp):  {"fourth_auton", fourth_auton, toggles::BLUE, {62.4, 11.1, 270.0}},   // the wall sensors line the robot up with this
+void fourth_auton() {
+  align::start();  // starting pose: shifts the odom by what the wall sensors measure off the start in the list, or 0, 0, 0 without them
+  auton::flip_toggles();   // you spun the toggle here: flips it to the auton's color
+  chassis.pid_odom_set({{{-3.7_in, 12.1_in}, ez::fwd, 90},
+                        {{2.1_in, 17_in}, ez::fwd, 90},
+                        {{9.4_in, 13.2_in, 86_deg}, ez::fwd, 90}}, true);
+  chassis.pid_wait();
+  align::fix();   // a wall is in sensor range here: moves the odom toward what the sensors read (Kalman gain, align.cpp)
+  chassis.pid_odom_set({{3_in, 12.6_in}, ez::rev, 80}, true);
+  chassis.pid_wait();
+  align::fix();   // a wall is in sensor range here: moves the odom toward what the sensors read (Kalman gain, align.cpp)
+  chassis.pid_turn_set(31_deg, 100);
+  chassis.pid_wait();
+  claw::close();  // pulls in while it drives to the pickup
+  claw::grab(50);  // waits until it has it
+  claw::keep_closing();
+  chassis.pid_odom_set({{12.9_in, 31.8_in}, ez::fwd, 100}, true);
+  chassis.pid_wait();
+  chassis.pid_odom_set({{14.5_in, 35.1_in}, ez::fwd, 80}, true);
+  chassis.pid_wait();
+  chassis.pid_turn_set({16.9_in, 35.6_in}, ez::fwd, 100);
+  chassis.pid_wait();
+  chassis.pid_odom_set({{{16.9_in, 35.6_in}, ez::fwd, 80},
+                        {{18.5_in, 32.5_in}, ez::fwd, 80}}, true);
+  chassis.pid_wait();
+  chassis.pid_turn_set(173_deg, 100);
+  chassis.pid_wait();
+  chassis.pid_odom_set({{19.1_in, 24.3_in}, ez::fwd, 80}, true);
+  chassis.pid_wait();
+  chassis.pid_odom_set({{18.7_in, 29.1_in}, ez::rev, 80}, true);
+  chassis.pid_wait();
+}

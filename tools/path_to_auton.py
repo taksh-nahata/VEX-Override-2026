@@ -397,7 +397,7 @@ LANDMARKS = [(x, y, LANDMARK_R) for x, y in PINS if max(abs(x), abs(y)) > 60]   
 LM_HIT = 1.6      # in: a ray this close to a landmark's middle counts as hitting it (cup or pin: the near edge is taken at LANDMARK_R)
 LM_GATE, LM_MAX_USE, LM_MAX_MOVE = 4, 25, 4   # in: with the pose already close, a reading must match a landmark within 4 in, and one up to 25 in away is used
 MAX_USE = 20   # in: a reading farther than this is not used. the sensor is about +-15 mm under 200 mm but about 5% above it (3 in at 60 in), worse than the odom
-MAX_START_SHIFT, MAX_START_TURN = 6, 12   # a bigger error than this is not believed or corrected
+MAX_START_SHIFT, MAX_START_TURN = 10, 12   # a bigger error than this is not believed or corrected
 
 
 def cast(px, py, ang, circles=()):
@@ -458,6 +458,35 @@ def solve_pose(sensors, r, prior, circles=(), gate=None, max_use=None):
     return (tuple(p), rms) if rms < RMS_OK else None
 
 
+START_SEARCH_IN, START_SEARCH_DEG, GRID_IN, GRID_DEG, CAP_IN = 10, 8, 0.5, 2, 3   # same as align.cpp solve_start_wide
+
+
+def solve_start_wide(sensors, r, prior):
+    """The start of a robot put down by hand: every pose on a grid around the expected one is scored by how well the walls and the pins/cups on them explain the readings
+    (a reading that matches nothing costs a fixed amount), the best is refined. Same as align.cpp. Returns ((x, y, heading), rms) or None."""
+    best, best_c = tuple(prior), 1e18
+    n = int(round(START_SEARCH_IN / GRID_IN))
+    m = int(round(START_SEARCH_DEG / GRID_DEG))
+    for ix in range(-n, n + 1):
+        for iy in range(-n, n + 1):
+            for ih in range(-m, m + 1):
+                dx, dy, dh = ix * GRID_IN, iy * GRID_IN, ih * GRID_DEG
+                p = (prior[0] + dx, prior[1] + dy, prior[2] + dh)
+                c = 0.002 * (dx * dx + dy * dy + dh * dh)
+                for i, s in enumerate(sensors):
+                    if 0 < r[i] < LM_MAX_USE:
+                        e = r[i] - predict(s, p, LANDMARKS)
+                        c += min(e * e, CAP_IN * CAP_IN)
+                if c < best_c:
+                    best_c, best = c, p
+    inl = sum(1 for i, s in enumerate(sensors) if 0 < r[i] < LM_MAX_USE and abs(r[i] - predict(s, best, LANDMARKS)) < 1.5)
+    if inl >= 1:
+        g = solve_pose(sensors, r, best, LANDMARKS, LM_GATE, LM_MAX_USE)
+        if g:
+            return g
+    return solve_pose(sensors, r, prior)
+
+
 def mark_groups(R):
     """[(first row, last row)] of every sensor mark (a deliberate reading, DOWN on the controller while recording)."""
     out, i = [], 0
@@ -495,16 +524,14 @@ def true_start(R, prior):
         best = None
         for a, b in marks:   # several start readings: the one whose sensors agree with each other best (a person's leg in one of them would not)
             rr = read_rows(R, a, b)
-            g = solve_pose(R.sensors, rr, prior)
+            g = solve_start_wide(R.sensors, rr, prior)
             if g and (best is None or g[1] < best[0]):
                 best = (g[1], rr)
         r = best[1] if best else read_rows(R, *marks[0])
     else:
         k = next((i for i in range(R.n) if R.dist(i, 0) > 0.5 or abs(R.th[i] - R.th[0]) > 2), R.n)   # the rows before it started moving
         r = read_rows(R, 0, max(3, min(k, 20)) - 1)
-    got = solve_pose(R.sensors, r, prior)
-    near = solve_pose(R.sensors, r, got[0] if got else prior, LANDMARKS, LM_GATE, LM_MAX_USE)   # 2nd pass: the pins and cups on the walls are known places too, so a sensor that sees one pins down that axis
-    if near and (got is None or math.hypot(near[0][0] - got[0][0], near[0][1] - got[0][1]) < LM_MAX_MOVE): got = near   # the landmark pass may only refine
+    got = solve_start_wide(R.sensors, r, prior)
     if got is None:
         return None, "the wall sensors did not give a consistent start (blocked, or the robot is not near where you said)"
     p, rms = got
