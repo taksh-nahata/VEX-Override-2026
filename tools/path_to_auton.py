@@ -922,6 +922,57 @@ def refine_waypoints(p0, wps, ref, direction="fwd", iters=14):
     return [tuple(w) for w in best]
 
 
+# The goals from the field CAD (Field Assembly.step): centers, 5.61 in square. A robot cannot be inside one: its front touches the goal first (the 12-19 replays of the 4th auton stopped
+# 2.2 and 3.3 in short at the two goals, sat there 0.75 s until the pushed-against-something timeout, and the second one stopped within 0.01 in of where this footprint touches the goal).
+GOAL_CENTERS = [(23.32, 46.64), (-23.32, -46.64), (-46.64, -23.32), (46.64, 23.32), (23.32, -46.64), (-46.64, 23.32), (46.64, -23.32), (-23.32, 46.64), (0.0, 0.0)]
+GOAL_HALF = 2.8
+FOOT_W, FOOT_BACK, FOOT_FRONT = 13.5, 8.62, 9.56   # the robot CAD: frame 13.5 wide, rear hardware 8.62 behind the center, intake 9.56 ahead
+MERGE_IN, MERGE_DEV, MERGE_TURN = 10, 4, 30         # a short reposition (a turn in place and a hop) between two stops is flown as one drive
+
+
+def goal_overlap(st, pose):
+    """How far (in) the robot's footprint at this odom pose is inside a goal's footprint (0 = clear). Separating-axis test against the CAD goal squares."""
+    f = to_field(st, *pose)
+    h = math.radians(f[2])
+    fx, fy, rx, ry = math.sin(h), math.cos(h), math.cos(h), -math.sin(h)
+    A = [(f[0] + a * rx + b * fx, f[1] + a * ry + b * fy) for a, b in ((-FOOT_W / 2, -FOOT_BACK), (FOOT_W / 2, -FOOT_BACK), (FOOT_W / 2, FOOT_FRONT), (-FOOT_W / 2, FOOT_FRONT))]
+    worst = 0.0
+    for gx, gy in GOAL_CENTERS:
+        B = [(gx - GOAL_HALF, gy - GOAL_HALF), (gx + GOAL_HALF, gy - GOAL_HALF), (gx + GOAL_HALF, gy + GOAL_HALF), (gx - GOAL_HALF, gy + GOAL_HALF)]
+        best = 1e9
+        for poly in (A, B):
+            for i in range(4):
+                (x1, y1), (x2, y2) = poly[i], poly[(i + 1) % 4]
+                nx, ny = y1 - y2, x2 - x1
+                n = math.hypot(nx, ny)
+                nx, ny = nx / n, ny / n
+                pa = [q[0] * nx + q[1] * ny for q in A]
+                pb = [q[0] * nx + q[1] * ny for q in B]
+                best = min(best, min(max(pa), max(pb)) - max(min(pa), min(pb)))
+        if best > 0:
+            worst = max(worst, best)
+    return worst
+
+
+def dogleg_skips(kps, poses):
+    """Key points to fly through instead of stopping at: a still point with no claw/lift/toggle action, reached by a short hop after a turn in place, that lies between the stops
+    around it (not past either). 'turns first, then goes directly to the goal point' instead of turn, short drive, turn, drive."""
+    skip = set()
+    for k in range(1, len(kps) - 1):
+        if k - 1 in skip or kps[k]["events"] or not kps[k]["still"]:
+            continue
+        p0, p1, p2 = poses[k - 1], poses[k], poses[k + 1]
+        vx, vy = p2[0] - p0[0], p2[1] - p0[1]
+        L = math.hypot(vx, vy)
+        if L < 4:
+            continue
+        t = ((p1[0] - p0[0]) * vx + (p1[1] - p0[1]) * vy) / (L * L)
+        dev = abs((p1[0] - p0[0]) * vy - (p1[1] - p0[1]) * vx) / L
+        if 0.1 < t < 0.9 and dev < MERGE_DEV and math.hypot(p1[0] - p0[0], p1[1] - p0[1]) < MERGE_IN and abs(wrap(p1[2] - p0[2])) > MERGE_TURN:
+            skip.add(k)
+    return skip
+
+
 def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=True):
     """targets: a dict that gets filled with where every key point was sent (for compare()). tight: the code asks for tighter stops (0.5 in)."""
     kps = keypoints(R)
@@ -952,11 +1003,16 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
         out.append("  auton::tight_stops(true);  // odom moves quit within 0.25 in (small exit) / 0.75 in (big exit) instead of 1 / 3 in")
     if targets is not None:
         targets.update(start=start, pts=[], R=R)
+    skip = dogleg_skips(kps, poses) if "--no-merge" not in sys.argv else set()
+    direct = {k + 1 for k in skip}
     commanded = R.lift[0]   # the last lift height the code asked for
     pending = None          # a lift raise that rides along with the next drive
     prev = None
 
     for k, K in enumerate(kps):
+        if k in skip:
+            out.append(f"// key point {k} ({poses[k][0]:.1f}, {poses[k][1]:.1f}) is a turn and a hop on the way: the drive turns toward the next stop and goes straight there")
+            continue
         pose = poses[k]
         if k in snaps:
             pose = (snaps[k][0], snaps[k][1], pose[2])
@@ -964,6 +1020,9 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
             targets["pts"].append({"k": k, "pose": pose, "still": K["still"], "events": sorted(K["events"]), "t": R.t[K["a"]]})
         if k in notes:
             out.append("// " + notes[k])
+        blocked_prev = bool(start) and prev is not None and goal_overlap(start, prev_pose) > 0.5
+        if start and 0 < k and goal_overlap(start, pose) > 0.5:
+            out.append(f"// key point {k}: the robot's footprint is {goal_overlap(start, pose):.1f} in inside a goal here (field CAD): it will touch the goal and stop short of this point")
         close_ev =[e for e in K["events"] if e[1] == "close"]
         pickup, score = bool(close_ev), any(e[1] == "open" for e in K["events"])
         first_move, mid, post_turn, drive_cmd, start_turn_cmd, length = [], [], [], None, None, 0
@@ -987,19 +1046,19 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                     if start_turn:
                         start_turn_cmd = (R.th[s], None, False)
             if d0 is not None:
-                subs = split_cusps(R, d0, d1)
+                subs = [(d0, d1)] if k in direct else split_cusps(R, d0, d1)
                 cmds, length = [], 0.0
                 cur_h = R.th[s] if start_turn else prev_pose[2]   # the way the robot faces when this drive starts
                 for si, (a0, a1) in enumerate(subs):
                     last = si == len(subs) - 1
                     p0 = (prev_pose[0], prev_pose[1]) if si == 0 else (R.x[a0], R.y[a0])
                     p1 = (pose[0], pose[1]) if last else (R.x[a1], R.y[a1])
-                    pts = rdp([p0] + [(R.x[i], R.y[i]) for i in range(a0 + 1, a1)] + [p1], RDP_EPS)
+                    pts = [p0, p1] if k in direct else rdp([p0] + [(R.x[i], R.y[i]) for i in range(a0 + 1, a1)] + [p1], RDP_EPS)
                     dot = sum((R.x[i + 1] - R.x[i]) * math.sin(math.radians(R.th[i])) + (R.y[i + 1] - R.y[i]) * math.cos(math.radians(R.th[i]))
                               for i in range(a0, a1))
                     rev = dot < 0
                     if si == 0 and start_turn:
-                        start_turn_cmd = (R.th[s], pts[1], rev)
+                        start_turn_cmd = ((bearing(pts[0], pts[1]) + (180 if rev else 0)) if k in direct else R.th[s], pts[1], rev)   # a merged drive turns toward where it is going
                     aim = next((q for q in pts[1:] if math.hypot(q[0] - pts[0][0], q[1] - pts[0][1]) >= 5), pts[-1])   # the way it has to head to start
                     go = bearing(pts[0], aim) + (180 if rev else 0)
                     if (si > 0 or not start_turn) and abs(wrap(go - cur_h)) > TURN_FIX:
@@ -1030,7 +1089,15 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                     def wp(w):
                         h = f", {num(w[2], 1)}_deg" if w[2] is not None else ""
                         return f"{{{{{num(w[0])}_in, {num(w[1])}_in{h}}}, {dr}, {w[3]}}}"
-                    if len(wps) == 1:
+                    if len(wps) == 1 and rev and last and wps[0][2] is None and blocked_prev and seg_len >= 3:
+                        ux, uy = (p1[0] - p0[0]) / (seg_len or 1), (p1[1] - p0[1]) / (seg_len or 1)   # the way it travels: backing further along it clears the goal
+                        hs = [pose[2]] + ([poses[k + 1][2]] if k + 1 < len(poses) else [])
+                        extra_back = 0.0
+                        while extra_back < 8 and max(goal_overlap(start, (p1[0] + ux * extra_back, p1[1] + uy * extra_back, h)) for h in hs) > 0.3:
+                            extra_back += 0.5
+                        more = f", +{extra_back:.1f} in so it can turn clear of the goal" if extra_back else ""
+                        cmds.append(f"chassis.pid_drive_set(-{num(seg_len + extra_back)}_in, {end_speed});   // backs out by what you pushed{more}, from wherever it really stopped (it was against a goal), not to a spot")
+                    elif len(wps) == 1:
                         cmds.append(f"chassis.pid_odom_set({wp(wps[0])}, true);")
                     else:
                         cmds.append("chassis.pid_odom_set({" + (",\n" + " " * 24).join(wp(w) for w in wps) + "}, true);")
