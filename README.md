@@ -53,7 +53,7 @@ This shows the field on the Brain screen with the robot moving on it.
 4. **Tap the Brain screen.** The recording prints to the terminal (takes a few seconds). Wait for it to stop, then press Ctrl+C to close.
 5. Turn it into code:
    ```
-   python tools/path_to_auton.py rec.csv my_auton --start 61.95 8.25 270
+   python tools/path_to_auton.py rec.csv my_auton --start 62.3 6.0 270
    ```
    (Mac: `python3 tools/path_to_auton.py ...`)
    (`--start X Y direction` is where the robot started on the field, in inches from the field center. `270` is facing left.) It prints code lines. Send them to Taksh in the software chat, do not paste them into the project yourself.

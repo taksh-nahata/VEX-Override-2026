@@ -6,7 +6,7 @@ namespace align {
 struct Pose { double x, y, h; };   // field frame: inches from the field center, +x right, +y up, heading 0 = up the map, clockwise positive
 
 extern Pose expected;              // where the selected auton starts (NAN = unknown), set by main.cpp before the auton runs
-constexpr Pose DEFAULT_START = {61.95, 8.25, 270.0};   // where a recording starts when the selected auton has no start of its own (the wall sensors still refine it)
+constexpr Pose DEFAULT_START = {62.3, 6.0, 270.0};   // (y 6.0, not the 8.25 we typed first: the wall sensor + 4 recordings agree, see tools/path_to_auton.py true_start) where a recording starts when the selected auton has no start of its own (the wall sensors still refine it)
 
 // WALL SNAP: while an auton runs (or while you record), every time the robot has stood still for a moment the wall sensors are read and the odom is
 // pulled half way to what they say. origin = the field pose the odom's 0, 0, 0 is.
