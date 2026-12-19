@@ -112,7 +112,7 @@ void text(double ox, double oy, double oh) {
   row("facing %.0f deg                ", fh, 0, 0);
   row("odom   x %.1f  y %.1f         ", ox, oy, 0);
   pros::screen::print(TEXT_SMALL, PANEL_X, 8 + 16 * ++line, auton_has_start ? "start: the auton list     " : "start: the default spot    ");
-  pros::screen::print(TEXT_SMALL, PANEL_X, 8 + 16 * ++line, "DOWN = read wall sensors ");
+  pros::screen::print(TEXT_SMALL, PANEL_X, 8 + 16 * ++line, "DOWN = score here        ");
   pros::screen::print(TEXT_SMALL, PANEL_X, 8 + 16 * (line += 2), recorder::recording() ? "R1 + R2 = stop recording " : "tap screen = print       ");
   pros::screen::print(TEXT_SMALL, PANEL_X, 8 + 16 * ++line, recorder::recording() ? "                           " : "R1 + R2 = record again    ");
 }

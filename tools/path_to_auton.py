@@ -976,6 +976,12 @@ def dogleg_skips(kps, poses):
 def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=True):
     """targets: a dict that gets filled with where every key point was sent (for compare()). tight: the code asks for tighter stops (0.5 in)."""
     kps = keypoints(R)
+    for a, b in mark_groups(R):   # DOWN while recording at a stop = "this is a score": the stop becomes a drop (an open) even if the claw isn't on the robot to record one
+        if a < 40:
+            continue   # the start reading the Brain takes by itself
+        cands = [(math.hypot(R.x[a] - kp_pose(R, K)[0], R.y[a] - kp_pose(R, K)[1]), k) for k, K in enumerate(kps) if k > 0 and K["still"]]
+        if cands and min(cands)[0] < 3 and not any(e[1] == "open" for e in kps[min(cands)[1]]["events"]):
+            kps[min(cands)[1]]["events"].append((a, "open"))
     if JERRY and start:
         extra = ()   # the drawn path decides the positions, so one reading is enough
         warp_to_jerry(R, kps, start)
