@@ -19,9 +19,12 @@ constexpr double HOLD = 1e-4;     // how hard the solution is held to the expect
 Pose expected = {NAN, NAN, NAN};
 static pros::Distance* sensors[ALIGN_N];
 
+static void snap_task();
+
 void initialize() {
   for (int i = 0; i < ALIGN_N; i++)
     if (ALIGN_SENSORS[i].port > 0) sensors[i] = new pros::Distance(ALIGN_SENSORS[i].port);
+  static pros::Task snap(snap_task);
 }
 
 bool installed() {
@@ -164,19 +167,69 @@ static void set_start_pose() {
 }
 
 bool field_start(Pose& out) {
-  if (!std::isfinite(expected.x) || !std::isfinite(expected.y) || !std::isfinite(expected.h)) return false;
-  out = expected;
+  bool known = std::isfinite(expected.x) && std::isfinite(expected.y) && std::isfinite(expected.h);
+  Pose prior = known ? expected : DEFAULT_START;   // an auton with no start of its own (a recording): the default start
+  out = prior;
   if (!installed()) return true;
   double r[ALIGN_N], rms;
   Pose got;
   read_all(r, 5);
-  if (solve(r, expected, got, rms)) out = got;
+  if (solve(r, prior, got, rms)) out = got;
   return true;
+}
+
+// WALL SNAP. constants: stood still this long, slower than this, then one reading round (median of 3). a correction bigger than SNAP_MAX_IN is more
+// likely a goal or a pin in front of the wall than odom drift, so it is ignored. half the correction is applied each time (it settles in a few rounds).
+constexpr std::uint32_t SNAP_STILL_MS = 200;
+constexpr double SNAP_MAX_IPS = 3, SNAP_MAX_DPS = 10, SNAP_MAX_IN = 3, SNAP_GAIN = 0.5, SNAP_MAX_OFF_DEG = 25;
+static volatile bool snap_on = false;
+static Pose snap_origin = {0, 0, 0};
+
+void snap_begin(Pose origin) {
+  snap_origin = origin;
+  snap_on = WALL_SNAP_ON && installed();
+}
+
+void snap_end() { snap_on = false; }
+
+static void snap_task() {
+  double px = 0, py = 0, pt = 0;
+  std::uint32_t last = 0, still_since = 0;
+  bool have_prev = false;
+  while (true) {
+    pros::delay(25);
+    if (!snap_on) { have_prev = false; continue; }
+    std::uint32_t now = pros::millis();
+    double x = chassis.odom_x_get(), y = chassis.odom_y_get(), t = chassis.odom_theta_get();
+    if (!have_prev) still_since = now;
+    else {
+      double dt = (now - last) / 1000.0;
+      if (std::hypot(x - px, y - py) / dt > SNAP_MAX_IPS || std::fabs(t - pt) / dt > SNAP_MAX_DPS) still_since = now;   // moving or turning
+    }
+    px = x; py = y; pt = t; last = now; have_prev = true;
+    if (now - still_since < SNAP_STILL_MS) continue;
+    still_since = now;   // after a correction, wait another still period so the next reading is of the corrected odom
+
+    double h0 = snap_origin.h * PI / 180;   // the odom pose in the field frame
+    Pose prior = {snap_origin.x + x * std::cos(h0) + y * std::sin(h0), snap_origin.y - x * std::sin(h0) + y * std::cos(h0), snap_origin.h + t};
+    double r[ALIGN_N];
+    read_all(r, 3);
+    for (int i = 0; i < ALIGN_N; i++)   // a sensor that is not square to a wall (more than 25 degrees off) reads garbage
+      if (std::fabs(std::remainder(prior.h + ALIGN_SENSORS[i].deg, 90.0)) > SNAP_MAX_OFF_DEG) r[i] = -1;
+    Pose got;
+    double rms;
+    if (!solve(r, prior, got, rms)) continue;
+    double dfx = (got.x - prior.x) * SNAP_GAIN, dfy = (got.y - prior.y) * SNAP_GAIN;   // heading is left to the IMU
+    if (std::hypot(dfx, dfy) * 2 > SNAP_MAX_IN) continue;
+    chassis.odom_xyt_set(x + dfx * std::cos(h0) - dfy * std::sin(h0), y + dfx * std::sin(h0) + dfy * std::cos(h0), t);
+    if (!recorder::recording()) std::printf("SNAP,%lu,%.2f,%.2f\n", static_cast<unsigned long>(now), dfx * 2, dfy * 2);   // the whole correction the readings asked for
+  }
 }
 
 // first line of a generated auton: sets the odom, then starts logging the run (the replay log, see recorder.cpp)
 void start() {
   set_start_pose();
+  if (std::isfinite(expected.x) && std::isfinite(expected.y) && std::isfinite(expected.h)) snap_begin(expected);
   recorder::replay_begin();
 }
 

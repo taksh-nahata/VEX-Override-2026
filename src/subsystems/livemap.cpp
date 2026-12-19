@@ -23,7 +23,7 @@ int py(double fy) { return FY + static_cast<int>(std::lround((HALF - fy) * S)); 
 bool was_pending = false;
 int drawn = 0;                      // rows of the path already on the screen
 align::Pose start = {0, 0, 0};      // the field pose the odom's 0, 0, 0 is
-bool start_known = false;
+bool start_known = false, auton_has_start = false;
 int mark_x = -1, mark_y = -1;       // where the marker is drawn now (-1 = none)
 double mark_h = 0;
 std::uint32_t last_text = 0;
@@ -111,10 +111,10 @@ void text(double ox, double oy, double oh) {
   row("field  x %.1f  y %.1f         ", fx, fy, 0);
   row("facing %.0f deg                ", fh, 0, 0);
   row("odom   x %.1f  y %.1f         ", ox, oy, 0);
-  pros::screen::print(TEXT_SMALL, PANEL_X, 8 + 16 * ++line, start_known ? "start from the auton list   " : "no start: map begins at    ");
-  pros::screen::print(TEXT_SMALL, PANEL_X, 8 + 16 * ++line, start_known ? "(or the wall sensors)       " : "the field center           ");
-  pros::screen::print(TEXT_SMALL, PANEL_X, 8 + 16 * (line += 2), recorder::recording() ? "Y = stop recording        " : "tap screen = print       ");
-  pros::screen::print(TEXT_SMALL, PANEL_X, 8 + 16 * ++line, recorder::recording() ? "                           " : "Y = record again           ");
+  pros::screen::print(TEXT_SMALL, PANEL_X, 8 + 16 * ++line, auton_has_start ? "start: the auton list     " : "start: the default spot    ");
+  pros::screen::print(TEXT_SMALL, PANEL_X, 8 + 16 * ++line, "(wall sensors refine it)   ");
+  pros::screen::print(TEXT_SMALL, PANEL_X, 8 + 16 * (line += 2), recorder::recording() ? "R1 + R2 = stop recording " : "tap screen = print       ");
+  pros::screen::print(TEXT_SMALL, PANEL_X, 8 + 16 * ++line, recorder::recording() ? "                           " : "R1 + R2 = record again    ");
 }
 
 bool active() { return recorder::pending(); }
@@ -125,7 +125,8 @@ void draw() {
     was_pending = true;
     drawn = 0;
     mark_x = -1;
-    start_known = align::field_start(start);
+    auton_has_start = std::isfinite(align::expected.x);
+    start_known = align::field_start(start);   // the auton's start, or the default one, refined by the wall sensors
     if (!start_known) start = {0, 0, 0};
     field();
   }

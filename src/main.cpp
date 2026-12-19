@@ -42,6 +42,7 @@ void run_selected_auton() {
   lift::trace(true);
   auton_options[auton_index].fn();
   lift::trace(false);
+  align::snap_end();
   recorder::replay_end();
 }
 

@@ -135,7 +135,10 @@ void initialize() {
         is_replay = !want;
         if (!is_replay) {   // a replay keeps the odom the auton set up
           if (!chassis.odom_enabled()) chassis.odom_enable(true);
+          align::Pose origin;
+          bool known = align::field_start(origin);   // where the robot really stands (the wall sensors refine it), the frame of this recording's odom
           chassis.odom_xyt_set(0_in, 0_in, 0_deg);
+          if (known) align::snap_begin(origin);      // the wall snap keeps the recorded path honest while you push
         }
         t0 = now;
         rec_id = now;
@@ -148,6 +151,7 @@ void initialize() {
           want = false;
           want_replay = false;
           unsent = !is_replay && count > 0;   // a replay log is only the latest run, the next one may overwrite it. a recording may not be lost
+          if (!is_replay) align::snap_end();
           active = false;
         } else if (now >= next) {
           const char* st = claw::state_name();   // closing / closed / holding = 1, opening / open = 0

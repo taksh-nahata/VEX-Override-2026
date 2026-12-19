@@ -60,6 +60,7 @@ constexpr int PORT_CLAW_DISTANCE = 3;
 struct AlignSensor { int port; double x, y, deg; };
 constexpr AlignSensor ALIGN_SENSORS[] = {{7, 0.25, -6.91, 180.0}, {0, 0.0, 0.0, 90.0}, {19, -8.02, -6.60, 270.0}};   // back, right side, left side
 constexpr int ALIGN_N = sizeof(ALIGN_SENSORS) / sizeof(ALIGN_SENSORS[0]);
+constexpr bool WALL_SNAP_ON = true;      // while an auton runs or you record, the odom is pulled toward what the wall sensors say whenever the robot is still. false = off
 constexpr double FIELD_HALF_IN = 70.2;   // half the inside wall-to-wall width: 140.4 in portable perimeter, 140.5 in metal (the manual's Appendix A)
 
 // ratcheting claw motor: clockwise closes it
