@@ -353,3 +353,42 @@ void second_auton() {
   lift::move_to(14, 800, 1.5);
   claw::open();
 }
+
+// made by tools/path_to_auton.py from a 43.6 s recording, 7 key points. check every number on the robot
+// 1 run(s) averaged; nothing snapped to the field (off: the claw position is not measured yet; --snap turns it on)
+// no wall sensor data in the recording
+// register it in auton_options (main.cpp):  {"third_auton", third_auton, toggles::BLUE, {62.0, 8.2, 270.0}},   // the wall sensors line the robot up with this
+void third_auton() {
+  align::start();  // starting pose: shifts the odom by what the wall sensors measure off the start in the list, or 0, 0, 0 without them
+  auton::flip_toggles();   // you spun the toggle here: flips it to the auton's color
+  claw::grab(50);  // waits until it has it
+  claw::keep_closing();
+  chassis.pid_odom_set({{{1.1_in, 9.3_in}, ez::fwd, 100},
+                        {{4.5_in, 12_in}, ez::fwd, 100},
+                        {{9.3_in, 13.1_in, 89_deg}, ez::fwd, 90}}, true);
+  auton::lift_after(4, 8.3);   // raises once it is cruising
+  chassis.pid_wait();
+  lift::move_to(4.3, 800, 1.5);
+  claw::open();
+  chassis.pid_odom_set({{-2.7_in, 12.8_in}, ez::rev, 90}, true);
+  chassis.pid_wait();
+  claw::close();  // pulls in while it drives to the pickup
+  chassis.pid_odom_set({{-6.9_in, 12.6_in}, ez::rev, 80}, true);
+  chassis.pid_wait();   // it changes direction here: a full stop
+  chassis.pid_odom_set({{{1.5_in, 17.9_in}, ez::fwd, 110},
+                        {{12.5_in, 29.9_in}, ez::fwd, 110},
+                        {{16.6_in, 34.3_in}, ez::fwd, 45}}, true);
+  lift::go_async(1.8);   // starts the lift, the drive doesn't wait for it
+  chassis.pid_wait();
+  claw::grab(50);  // waits until it has it
+  claw::keep_closing();
+  chassis.pid_turn_set(162_deg, 100);
+  lift::go_async(12.6);   // starts the lift, the drive doesn't wait for it
+  chassis.pid_wait_quick_chain();
+  chassis.pid_odom_set({{19.3_in, 22.8_in, -175_deg}, ez::fwd, 90}, true);
+  chassis.pid_wait();
+  lift::move_to(6.7, 800, 1.5);
+  claw::open();
+  chassis.pid_odom_set({{20.2_in, 30.7_in}, ez::rev, 80}, true);
+  chassis.pid_wait();
+}

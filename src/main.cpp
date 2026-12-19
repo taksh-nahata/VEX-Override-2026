@@ -27,6 +27,7 @@ AutonOption auton_options[] = {
     {"Recorded right", recorded_right, toggles::BLUE},
     {"First auton", first_auton, toggles::BLUE, {66.9, 11.0, 270.0}},
     {"Second auton", second_auton, toggles::BLUE, {61.95, 8.25, 270.0}},
+    {"Third auton", third_auton, toggles::BLUE, {61.95, 8.25, 270.0}},
     {"Test drive 48", test_drive_48, toggles::BLUE},
     {"Test odom 48", test_odom_48, toggles::BLUE},
 };
@@ -207,9 +208,9 @@ void opcontrol() {
   chassis.drive_brake_set(pros::E_MOTOR_BRAKE_COAST);
   toggles::set_color(toggles::RED);   // driver control is always red (an auton leaves it on its own color)
 
-  lift::go_to_pin();
-  toggles::run();
-  claw::close();
+  //lift::go_to_pin();
+  //toggles::run();
+  //claw::close();
   while (true) {
     cycle_auton_selection();
     drive_with_anti_tip();
