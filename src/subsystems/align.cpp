@@ -11,7 +11,8 @@ namespace align {
 // tools/path_to_auton.py has the same solver (keep them the same): it uses it on the readings the recorder logs to find the TRUE start of a recording.
 constexpr double PI = 3.14159265358979;
 constexpr double GATE_IN = 12;     // a reading this far from what the expected pose predicts is something else (a goal, a pin, a robot): ignored
-constexpr double RMS_OK_IN = 1.5;  // the readings must agree with each other this well, or nothing is trusted
+constexpr double MAX_USE_IN = 20;  // a reading farther than this is not used: the sensor is about +-15 mm under 200 mm but about 5% above it (3 in at 60 in), worse than the odom (tools/sim_walls.py)
+constexpr double RMS_OK_IN = 1.5; // the readings must agree with each other this well, or nothing is trusted
 constexpr double MAX_SHIFT_IN = 6, MAX_TURN_DEG = 12;   // a start error bigger than this is not corrected (the robot is just in the wrong place)
 constexpr double OK_IN = 0.5, OK_DEG = 1.5;             // inside this the screen says OK
 constexpr double HOLD = 1e-4;     // how hard the solution is held to the expected pose
@@ -59,7 +60,7 @@ bool solve(const double* r, Pose prior, Pose& out, double& rms) {
   bool use[ALIGN_N];
   int n = 0;
   for (int i = 0; i < ALIGN_N; i++) {
-    use[i] = r[i] > 0 && std::fabs(r[i] - predict(i, prior)) < GATE_IN;
+    use[i] = r[i] > 0 && r[i] < MAX_USE_IN && std::fabs(r[i] - predict(i, prior)) < GATE_IN;
     n += use[i];
   }
   if (n < 1) return false;

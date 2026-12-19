@@ -388,6 +388,7 @@ def ahead(st, pose, p):   # how far p is in front of the robot, and to the side 
 # can be put in one frame.
 FIELD_HALF = 70.2     # in, half of the 140.4 in inside wall-to-wall (portable perimeter; 140.5 for the metal one)
 GATE, RMS_OK, HOLD = 12, 1.5, 1e-4
+MAX_USE = 20   # in: a reading farther than this is not used. the sensor is about +-15 mm under 200 mm but about 5% above it (3 in at 60 in), worse than the odom
 MAX_START_SHIFT, MAX_START_TURN = 6, 12   # a bigger error than this is not believed or corrected
 
 
@@ -408,7 +409,7 @@ def predict(s, p):   # what a sensor s = (x, y, deg) on the robot reads at field
 
 def solve_pose(sensors, r, prior):
     """sensors: [(x, y, deg)], r: readings in inches (<= 0 = nothing). Returns ((x, y, heading), rms in) or None."""
-    use = [i for i in range(len(sensors)) if r[i] > 0 and abs(r[i] - predict(sensors[i], prior)) < GATE]
+    use = [i for i in range(len(sensors)) if 0 < r[i] < MAX_USE and abs(r[i] - predict(sensors[i], prior)) < GATE]
     if not use:
         return None
     p = list(prior)
