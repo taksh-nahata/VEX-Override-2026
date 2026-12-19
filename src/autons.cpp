@@ -376,7 +376,7 @@ void third_auton() {
   chassis.pid_odom_set({{-6.9_in, 12.6_in}, ez::rev, 80}, true);
   chassis.pid_wait();   // it changes direction here: a full stop
   chassis.pid_turn_set(58_deg, 100);   // it starts this drive 30 deg off its heading: turns first
-  chassis.pid_wait_quick_chain();
+  chassis.pid_wait();
   chassis.pid_odom_set({{{1.5_in, 17.9_in}, ez::fwd, 110},
                         {{12.5_in, 29.9_in}, ez::fwd, 110},
                         {{16.6_in, 34.3_in}, ez::fwd, 45}}, true);
@@ -386,7 +386,7 @@ void third_auton() {
   claw::keep_closing();
   chassis.pid_turn_set(162_deg, 100);
   lift::go_async(12.6);   // starts the lift, the drive doesn't wait for it
-  chassis.pid_wait_quick_chain();
+  chassis.pid_wait();
   chassis.pid_odom_set({{19.3_in, 22.8_in, -175_deg}, ez::fwd, 90}, true);
   chassis.pid_wait();
   lift::move_to(6.7, 800, 1.5);

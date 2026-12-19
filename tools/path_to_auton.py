@@ -39,6 +39,7 @@ SCORE_SPEED = 90              # speed into a goal
 LIFT_AFTER_IN = 4             # in: a lift raise during a drive starts after the robot has gone this far (past its speed-up)
 LIFT_STEP = 1.5              # in: lift changes smaller than this are ignored
 TURN_SPEED = 100
+TURN_WAIT = "chassis.pid_wait();"   # a turn is waited out until it has settled. pid_wait_quick_chain() lets the next move start while the turn is still up to 5 deg off and swinging: the drive then starts with a heading error and wobbles
 TURN_FIX = 20                 # degrees: a drive that starts this far from the way it has to go first turns in place (you can curve out of a stop by hand, the robot's path-follower can't do it reliably)
 
 
@@ -792,7 +793,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Fa
                     aim = next((q for q in pts[1:] if math.hypot(q[0] - pts[0][0], q[1] - pts[0][1]) >= 5), pts[-1])   # the way it has to head to start
                     go = bearing(pts[0], aim) + (180 if rev else 0)
                     if (si > 0 or not start_turn) and abs(wrap(go - cur_h)) > TURN_FIX:
-                        cmds += [f"chassis.pid_turn_set({num(wrap(go), 1)}_deg, {TURN_SPEED});   // it starts this drive {abs(wrap(go - cur_h)):.0f} deg off its heading: turns first", "chassis.pid_wait_quick_chain();"]
+                        cmds += [f"chassis.pid_turn_set({num(wrap(go), 1)}_deg, {TURN_SPEED});   // it starts this drive {abs(wrap(go - cur_h)):.0f} deg off its heading: turns first", TURN_WAIT]
                     # the end: a heading that differs from the travel direction is a boomerang end. a pickup or score must face its target, so the bar is lower
                     back = next((p for p in reversed(pts[:-1]) if math.hypot(pts[-1][0] - p[0], pts[-1][1] - p[1]) >= 5), pts[0])
                     facing = bearing(back, pts[-1]) + (180 if rev else 0)
@@ -825,7 +826,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Fa
                         cmds.append("chassis.pid_wait();   // it changes direction here: a full stop")
                 drive_cmd = "\n  ".join(cmds)
                 if end_turn:
-                    post_turn = [f"chassis.pid_turn_set({num(wrap(R.th[m1]), 1)}_deg, {TURN_SPEED});", "chassis.pid_wait_quick_chain();"]
+                    post_turn = [f"chassis.pid_turn_set({num(wrap(R.th[m1]), 1)}_deg, {TURN_SPEED});", TURN_WAIT]
 
             # the lift while driving: a raise that was waiting, then the height it is at on arrival (the pickup height for a pickup)
             def lift_line(h):   # a raise during a long drive waits until the robot is cruising, so its kick doesn't shove it while it speeds up
@@ -854,7 +855,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Fa
                     t = f"chassis.pid_turn_set({num(wrap(th), 1)}_deg, {TURN_SPEED});"
                 first_move += [t]
                 if drive_cmd or not mid:
-                    first_move += ["chassis.pid_wait_quick_chain();"]
+                    first_move += [TURN_WAIT]
             if pickup:
                 first_move.append("claw::close();  // pulls in while it drives to the pickup")
             if drive_cmd:
@@ -863,7 +864,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Fa
             if drive_cmd:
                 out.append(wait)
             elif start_turn_cmd and mid:
-                out += ["chassis.pid_wait_quick_chain();"]
+                out += [TURN_WAIT]
             out += post_turn
 
         # what happens at this key point, in the order it happened
