@@ -727,6 +727,134 @@ def warp_to_jerry(R, kps, st):
     print("// warped onto the jerry path: " + ", ".join(f"kp{k} {math.hypot(*d[k]):.1f} in" for k in range(1, len(d))))
 
 
+# ---- EZ-Template 4.0.0-beta.7's own path code, ported (drive/purepursuit_math.cpp, set_pid/set_odom_pid.cpp): the robot does NOT drive through your waypoints
+EZ_SPACING, EZ_LOOK, EZ_W_SMOOTH, EZ_W_DATA, EZ_TOL = 0.5, 16.0, 0.75, 0.03, 1e-4   # library defaults, and src/autons.cpp (look ahead 16 in)
+
+
+def ez_path(cur, wps):
+    """cur = (x, y); wps = [(x, y, theta or None, 'fwd'|'rev')]. Returns the injected + smoothed path the robot chases, as [(x, y)]."""
+    inp = [[cur[0], cur[1], None, wps[0][3]]] + [list(w) for w in wps]
+    i = 0
+    while i < len(inp) - 1:   # a waypoint with a heading gets a point EZ_LOOK ahead of it along that heading (boomerang)
+        if inp[i][2] is not None:
+            d = -1 if inp[i][3] == "rev" else 1
+            a = math.radians(inp[i][2])
+            inp.insert(i + 1, [inp[i][0] + EZ_LOOK * d * math.sin(a), inp[i][1] + EZ_LOOK * d * math.cos(a), None, inp[i][3]])
+        i += 1
+    out, allow = [], False
+    for i in range(len(inp) - 1):
+        n = int(math.hypot(inp[i + 1][0] - inp[i][0], inp[i + 1][1] - inp[i][1]) / EZ_SPACING)
+        out.append(list(inp[i]))
+        for j in range(n):
+            if inp[i + 1][2] is None:
+                ang = math.atan2(inp[i + 1][0] - inp[i][0], inp[i + 1][1] - inp[i][1])
+                q = [inp[i][0] + EZ_SPACING * (j + 1) * math.sin(ang), inp[i][1] + EZ_SPACING * (j + 1) * math.cos(ang)]
+                if math.hypot(q[0] - inp[0][0], q[1] - inp[0][1]) >= EZ_LOOK:
+                    allow = True
+                if math.hypot(q[0] - inp[i + 1][0], q[1] - inp[i + 1][1]) >= EZ_SPACING and allow:
+                    out.append([q[0], q[1], None, inp[i + 1][3]])
+            else:
+                break
+    out.append(list(inp[-1]))
+    # smoothing (path_dont_touch_mask + smooth_path)
+    dont, allow, after, t = [], False, False, 0
+    for i, pt in enumerate(out):
+        d = False
+        if math.hypot(pt[0] - out[0][0], pt[1] - out[0][1]) > EZ_LOOK and not allow:
+            allow = True
+        if after:
+            t += 1
+            d = True
+            if t > EZ_LOOK / EZ_SPACING:
+                t, after = 0, False
+        if pt[2] is not None or not allow or i == 1:
+            d = True
+        if i + 1 < len(out) and out[i][3] != out[i + 1][3]:
+            d = True
+        dont.append(d)
+        if pt[2] is not None:
+            after = True
+            t += 1
+    new = [[q[0], q[1]] for q in out]
+    if len(out) >= 3:
+        change, passes = EZ_TOL, 0
+        while change >= EZ_TOL and passes < 5000:
+            passes += 1
+            change = 0.0
+            for i in range(1, len(out) - 2):
+                if not dont[i]:
+                    for k in range(2):
+                        yi = new[i][k]
+                        y2 = yi + EZ_W_DATA * (out[i][k] - yi) + EZ_W_SMOOTH * (new[i + 1][k] + new[i - 1][k] - 2 * yi)
+                        new[i][k] = y2
+                        change += abs(y2 - yi)
+    path = [(q[0], q[1]) for q in new]
+    last_theta = wps[-1][2]
+    if last_theta is not None:   # the path ends at the waypoint, not at the point past it
+        k = max(range(len(path)), key=lambda i: -math.hypot(path[i][0] - wps[-1][0], path[i][1] - wps[-1][1]))
+        path = path[:k + 1]
+    return path
+
+
+def follow(path, step=0.25):
+    """An ideal pure pursuit: it always heads for the point EZ_LOOK ahead on the path (steering is instant). Returns the drive as [(x, y)]."""
+    pos, k, trace = path[0], 0, [path[0]]
+    arc = [0.0]
+    for a, b in zip(path, path[1:]):
+        arc.append(arc[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+    for _ in range(4000):
+        if math.hypot(pos[0] - path[-1][0], pos[1] - path[-1][1]) < 0.15:
+            break
+        while k + 1 < len(path) and math.hypot(path[k + 1][0] - pos[0], path[k + 1][1] - pos[1]) <= math.hypot(path[k][0] - pos[0], path[k][1] - pos[1]):
+            k += 1
+        want = min(arc[k] + EZ_LOOK, arc[-1])
+        j = next((i for i in range(k, len(path)) if arc[i] >= want), len(path) - 1)
+        tx, ty = path[j]
+        d = math.hypot(tx - pos[0], ty - pos[1]) or 1e-9
+        pos = (pos[0] + step * (tx - pos[0]) / d, pos[1] + step * (ty - pos[1]) / d)
+        trace.append(pos)
+    trace.append(path[-1])
+    return trace
+
+
+def refine_waypoints(p0, wps, ref, direction="fwd", iters=14):
+    """wps = [(x, y, heading or None, speed)] for one drive, ref = the recorded path [(x, y)]. The robot does not drive through its waypoints (EZ-Template smooths the
+    path and chases a point EZ_LOOK ahead on it), so every waypoint but the last is moved by how far the simulated drive is from the recording there, until they match.
+    Returns the moved waypoints."""
+    if len(wps) < 2 or len(ref) < 2:
+        return wps
+    cur = [list(w) for w in wps]
+    def trace_of(c):
+        return follow(ez_path(p0, [(w[0], w[1], w[2], direction) for w in c]))
+    def nearest_on(poly, q):
+        best = (1e9, q)
+        for a, b in zip(poly, poly[1:]):
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            L2 = dx * dx + dy * dy
+            t = 0 if L2 == 0 else max(0, min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L2))
+            pt = (a[0] + t * dx, a[1] + t * dy)
+            d = math.hypot(q[0] - pt[0], q[1] - pt[1])
+            if d < best[0]:
+                best = (d, pt)
+        return best[1]
+    def worst(c):
+        tr = trace_of(c)
+        return max(math.hypot(q[0] - nearest_on(tr, q)[0], q[1] - nearest_on(tr, q)[1]) for q in ref[::3] + [ref[-1]])
+    best, best_w = [list(w) for w in cur], worst(cur)
+    for _ in range(iters):
+        tr = trace_of(cur)
+        for k in range(len(cur) - 1):
+            w = (cur[k][0], cur[k][1])
+            on_trace = nearest_on(tr, w)    # where the robot really passes by this waypoint
+            want = nearest_on(ref, on_trace)  # where you were there
+            cur[k][0] += 0.8 * (want[0] - on_trace[0])
+            cur[k][1] += 0.8 * (want[1] - on_trace[1])
+        w_now = worst(cur)
+        if w_now < best_w:
+            best, best_w = [list(w) for w in cur], w_now
+    return [tuple(w) for w in best]
+
+
 def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=False):
     """targets: a dict that gets filled with where every key point was sent (for compare()). tight: the code asks for tighter stops (0.5 in)."""
     kps = keypoints(R)
@@ -828,6 +956,8 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Fa
                         slow_part = last and pickup and cum > seg_len - SLOW_DIST + 1e-9 and i < len(pts) - 1
                         wps.append((pts[i][0], pts[i][1], None, SLOW_SPEED if slow_part else fast))
                     wps[-1] = (p1[0], p1[1], wrap(pose[2]) if with_heading else None, end_speed)
+                    if len(wps) >= 2 and "--no-refine" not in sys.argv:   # the robot smooths the path and cuts corners: move the waypoints so the real path is the one you pushed
+                        wps = refine_waypoints(p0, wps, [(R.x[i], R.y[i]) for i in range(a0, a1 + 1)] + [p1], "rev" if rev else "fwd")
                     dr = "ez::rev" if rev else "ez::fwd"
 
                     def wp(w):

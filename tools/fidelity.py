@@ -13,6 +13,7 @@ import sys
 
 import path_to_auton as P
 
+EZ = False   # --ez: run the drives through EZ-Template's own path code (smoothing + look-ahead) instead of straight lines
 NUM = r"(-?\d+(?:\.\d+)?)"
 
 
@@ -32,6 +33,17 @@ def run_code(code, start_pose=(0.0, 0.0, 0.0)):
             if wps:
                 a0 = P.bearing((x, y), (float(wps[0][0]), float(wps[0][1]))) + (180 if wps[0][3] == "rev" else 0)
                 run_code.starts.append((P.wrap(a0 - h), cmd[:36]))
+            if EZ and wps:   # the robot's real path: injected, smoothed and chased with the look-ahead
+                lst = [(float(a), float(b), float(c) if c != "" else None, d) for a, b, c, d, _ in wps]
+                tr = P.follow(P.ez_path((x, y), lst))
+                for q in tr[1:]:
+                    trace.append((q[0], q[1], h))
+                x, y = tr[-1]
+                last = lst[-1]
+                a2 = P.bearing(tr[-2], tr[-1]) + (180 if last[3] == "rev" else 0) if len(tr) > 1 else h
+                h = last[2] if last[2] is not None else a2
+                stops.append((x, y, h, cmd[:40]))
+                continue
             for i, (wx, wy, wh, d, _sp) in enumerate(wps):
                 wx, wy = float(wx), float(wy)
                 if math.hypot(wx - x, wy - y) < 1e-6:
@@ -111,6 +123,7 @@ def check(R, name="t", start=None, quiet=False):
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     start = None
+    EZ = "--ez" in sys.argv
     if "--start" in sys.argv:
         i = sys.argv.index("--start")
         start = (float(sys.argv[i + 1]), float(sys.argv[i + 2]), {"up": 0, "right": 90, "down": 180, "left": 270}.get(sys.argv[i + 3], None) if not sys.argv[i + 3].lstrip("-").replace(".", "").isdigit() else float(sys.argv[i + 3]))

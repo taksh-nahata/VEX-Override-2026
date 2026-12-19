@@ -363,8 +363,8 @@ void third_auton() {
   auton::flip_toggles();   // you spun the toggle here: flips it to the auton's color
   claw::grab(50);  // waits until it has it
   claw::keep_closing();
-  chassis.pid_odom_set({{{1.1_in, 9.3_in}, ez::fwd, 100},
-                        {{4.5_in, 12_in}, ez::fwd, 100},
+  chassis.pid_odom_set({{{-4.7_in, 10.4_in}, ez::fwd, 100},
+                        {{3.4_in, 16.5_in}, ez::fwd, 100},
                         {{9.3_in, 13.1_in, 89_deg}, ez::fwd, 90}}, true);
   auton::lift_after(4, 8.3);   // raises once it is cruising
   chassis.pid_wait();
@@ -379,8 +379,8 @@ void third_auton() {
   chassis.pid_wait();   // it changes direction here: a full stop
   chassis.pid_turn_set(58_deg, 100);   // it starts this drive 30 deg off its heading: turns first
   chassis.pid_wait();
-  chassis.pid_odom_set({{{1.5_in, 17.9_in}, ez::fwd, 110},
-                        {{12.5_in, 29.9_in}, ez::fwd, 110},
+  chassis.pid_odom_set({{{4.4_in, 14.9_in}, ez::fwd, 110},
+                        {{13.2_in, 29.2_in}, ez::fwd, 110},
                         {{16.6_in, 34.3_in}, ez::fwd, 45}}, true);
   lift::go_async(1.8);   // starts the lift, the drive doesn't wait for it
   chassis.pid_wait();
