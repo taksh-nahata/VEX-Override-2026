@@ -17,9 +17,9 @@ they are averaged key point by key point (--last uses only the newest). The Brai
 
 Recording: run  pros terminal --output rec.csv  on the computer (the controller's USB port works, so the robot can roam free). Put the robot
 at the start pose, press R1 + R2 together on the controller, push or drive it through the auton, and pause about 1 second at every important point
-(a goal, a pickup, a spot where it has to face a certain way). WALL SENSORS: people stand next to the robot while it is pushed, so while recording the sensors log nothing by themselves. At the START (before you push) press DOWN
-and step away: 1 s later the sensors are read for half a second, then the controller buzzes twice. That reading is the true start. Press DOWN again at any key point near
-a wall: the converter prints what the walls say about the odom there (// mark lines), the real measurement of the odom drift.
+(a goal, a pickup, a spot where it has to face a certain way). WALL SENSORS: people stand next to the robot while it is pushed, so while recording the sensors only log at marks. The Brain takes the START reading by itself 3 s after
+R1 + R2 (step back, keep the robot still until the double buzz). DOWN takes another one: press it at key points near a wall and the converter prints what the walls say
+about the odom there (// mark lines), the real measurement of the odom drift.
 Press R1 + R2 again: the data is printed to the terminal. Close the terminal. Claw and lift actions
 count as key points by themselves. Everything between key points is filtered into a few waypoints, so the wobble of pushing it by hand
 does not matter.
@@ -488,12 +488,17 @@ def true_start(R, prior):
     people stand next to the robot while it is pushed, so only the deliberate readings count). Returns (pose, note); pose is None if it can't be told."""
     if not R.sensors or not R.d or not R.d[0] or all(v < 0 for row in R.d for v in row):   # no sensors fitted: every reading is -1
         return None, "no wall sensor data in the recording"
-    marks = mark_groups(R)
+    marks = [g for g in mark_groups(R) if R.dist(g[0], 0) <= 1.5 and abs(R.th[g[0]] - R.th[0]) <= 4]   # the marks taken before it moved (the one the Brain takes by itself 3 s in, and any DOWN)
+    if mark_groups(R) and not marks:
+        return None, "the recording has sensor marks but none at the start (it moved before the start reading): stand clear and keep it still for 4 s after R1 + R2, or press DOWN at the start"
     if marks:
-        a, b = marks[0]
-        if R.dist(a, 0) > 1.5 or abs(R.th[a] - R.th[0]) > 4:
-            return None, "the recording has sensor marks but none at the start: press DOWN at the start (before you push), and wait for the double buzz"
-        r = read_rows(R, a, b)
+        best = None
+        for a, b in marks:   # several start readings: the one whose sensors agree with each other best (a person's leg in one of them would not)
+            rr = read_rows(R, a, b)
+            g = solve_pose(R.sensors, rr, prior)
+            if g and (best is None or g[1] < best[0]):
+                best = (g[1], rr)
+        r = best[1] if best else read_rows(R, *marks[0])
     else:
         k = next((i for i in range(R.n) if R.dist(i, 0) > 0.5 or abs(R.th[i] - R.th[0]) > 2), R.n)   # the rows before it started moving
         r = read_rows(R, 0, max(3, min(k, 20)) - 1)

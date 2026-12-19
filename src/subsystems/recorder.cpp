@@ -32,7 +32,7 @@ volatile bool unsent = false;        // the rows in memory have not been printed
 volatile bool replay_skipped = false;
 // MARK: a person stands next to the robot while you push it, and the distance sensors would read their legs. so while RECORDING the sensor columns are -1 except for
 // the half second after a mark (DOWN on the controller, 1 s after the press so you can step away). those rows also carry flag bit 3. a replay logs the sensors all the time.
-constexpr std::uint32_t MARK_DELAY_MS = 1000, MARK_MS = 500;
+constexpr std::uint32_t MARK_DELAY_MS = 1000, MARK_MS = 500, AUTO_MARK_MS = 3000;
 volatile std::uint32_t mark_at = 0;   // when the reading window opens (0 = no mark waiting)
 volatile bool mark_done = false;
 
@@ -146,6 +146,7 @@ void initialize() {
           chassis.odom_xyt_set(0_in, 0_in, 0_deg);
           if (known) align::snap_begin(origin);      // the wall snap keeps the recorded path honest while you push
         }
+        if (!is_replay) mark_at = now + AUTO_MARK_MS;   // the start reading takes itself: you press R1 + R2 and step back. DOWN takes another one (a person standing there when this one is taken is why DOWN exists)
         t0 = now;
         rec_id = now;
         next = now;
