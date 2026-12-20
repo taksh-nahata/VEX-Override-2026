@@ -3,6 +3,7 @@
 
   python path_to_auton.py rec.csv [more.csv ...] [function_name] [--start X Y DIR] [--max-speed 110] [--last] [--force]
   python path_to_auton.py --selftest
+--map: score and pickup poses are computed from the field CAD (goals, pins) and the 8.56 in claw reach, not from where the recording stopped. Use it when the recording was made with the claw off or the robot was pushed into a goal.
 --loose: the generated code uses the library's loose odom stops (quit within 1 / 3 in). The default is tight stops (0.25 / 0.75 in, auton::tight_stops): the 12-19 replays of the 4th auton stopped 2.4 and 3.2 in short with the loose ones.
 REPLAY CHECK: a generated auton that starts with align::start() logs its own run. Run it, tap the brain screen (terminal open, capture to replay.csv), then
   python path_to_auton.py rec.csv replay.csv [name] --start ...   rebuilds the code from the recording and tells you where each stop really was
@@ -366,6 +367,7 @@ PINS = [(-A, C), (A, C), (-B, B), (B, B), (-C, A), (-A, A), (0, A), (A, A), (C, 
 GOALS = [("center goal 8.7in", 0, 0), ("neutral goal 5.8in", -A, B), ("neutral goal 5.8in", -B, A),
          ("neutral goal 5.8in", A, -B), ("neutral goal 5.8in", B, -A), ("blue alliance goal 3.25in", A, B),
          ("blue alliance goal 3.25in", B, A), ("red alliance goal 3.25in", -A, -B), ("red alliance goal 3.25in", -B, -A)]
+CLAW_REACH = 8.56   # in, robot center to the claw's grip point (the full-robot CAD). --map uses it instead of learning it from the recording: a recording made with the claw off says nothing about it
 REACH_WINDOW, SIDE_WINDOW, MAX_SHIFT = (2, 20), 6, 6   # in: an element counts if it is this far ahead of the robot center, this close to its line, and snapping moves it no more than MAX_SHIFT
 
 
@@ -720,6 +722,9 @@ def plan_snaps(R, kps, st, poses):
     def med(v):
         return sorted(v)[len(v) // 2] if v else None
     reach = {b: med([v[3] for v in found.values() if v and v[0] == b]) for b in (True, False)}
+    if MAP_MODE:
+        reach = {True: CLAW_REACH, False: CLAW_REACH}
+    shift_max = 9 if MAP_MODE else MAX_SHIFT   # map mode: a claw-off recording can be ~4 in short of where the claw would be
     snaps, notes, done = {}, {}, 0
     for k, v in found.items():
         what = "pickup" if any(e[1] == "close" for e in sorted(e for e in kps[k]["events"] if e[1] in ("close", "open"))[:1]) else "score"
@@ -730,7 +735,7 @@ def plan_snaps(R, kps, st, poses):
         h = math.radians(st[2] + pose[2])
         x, y = from_field(st, p[0] - reach[close] * math.sin(h), p[1] - reach[close] * math.cos(h))
         shift = math.hypot(x - pose[0], y - pose[1])
-        if shift > MAX_SHIFT:
+        if shift > shift_max:
             notes[k] = f"{what}: {name} is {shift:.1f} in from where it was recorded, kept as recorded"
             continue
         snaps[k], done = (x, y), done + 1
@@ -756,6 +761,9 @@ def split_cusps(R, d0, d1, min_len=3.0):
         sign, last = g, j
     cuts.append(d1)
     return list(zip(cuts, cuts[1:]))
+
+
+MAP_MODE = False   # --map: score and pickup poses come from the field CAD (goal / pin positions) and CLAW_REACH, not from where the recording stopped
 
 
 JERRY = None   # the points drawn on path.jerryio.com: [(x, y), ...] robot-center positions in field inches, the first one is the start
@@ -983,8 +991,8 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
     """targets: a dict that gets filled with where every key point was sent (for compare()). tight: the code asks for tighter stops (0.5 in)."""
     kps = keypoints(R)
     for a, b in mark_groups(R):   # DOWN while recording at a stop = "this is a score": the stop becomes a drop (an open) even if the claw isn't on the robot to record one
-        if a < 40:
-            continue   # the start reading the Brain takes by itself
+        if R.dist(a, 0) <= 1.5:
+            continue   # the start reading the Brain takes by itself (the robot has not moved yet)
         cands = [(math.hypot(R.x[a] - kp_pose(R, K)[0], R.y[a] - kp_pose(R, K)[1]), k) for k, K in enumerate(kps) if k > 0 and K["still"]]
         if cands and min(cands)[0] < 3 and not any(e[1] == "open" for e in kps[min(cands)[1]]["events"]):
             kps[min(cands)[1]]["events"].append((a, "open"))
@@ -1004,7 +1012,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
             if guess: start = guess
     marks = mark_report(R, start) if start and R.sensors and mark_groups(R) else []
     poses, runs_note = merge_runs(R, kps, [(R2, keypoints(R2)) for R2 in extra], sts=sts)
-    snaps, notes, summary = plan_snaps(R, kps, start, poses) if start and "--snap" in sys.argv else ({}, {}, "nothing snapped to the field (off: the claw position is not measured yet; --snap turns it on)")
+    snaps, notes, summary = plan_snaps(R, kps, start, poses) if start and ("--snap" in sys.argv or MAP_MODE) else ({}, {}, "nothing snapped to the field (off: the claw position is not measured yet; --snap turns it on)")
     summary = f"{runs_note}; {summary}" + "".join("\n" + m for m in marks)
     if start:
         summary += f"\n// {note_start}\n// register it in auton_options (main.cpp):  {{\"{name}\", {name}, toggles::BLUE, {{{start[0]:.1f}, {start[1]:.1f}, {start[2]:.1f}}}}},   // the wall sensors line the robot up with this"
@@ -1489,6 +1497,7 @@ if __name__ == "__main__":
     if last_only:
         runs = runs[-1:]
     targets = {}
+    MAP_MODE = "--map" in argv
     code = convert(runs[-1], names[0] if names else "recorded_auton", speed, start, runs[:-1], targets, "--loose" not in argv)
     print(code)
     if replays:
