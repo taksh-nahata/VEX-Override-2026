@@ -1206,7 +1206,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                         # a pickup/score faces its pin/goal, so the last leg comes in ON that line: the 12-21 replay swung in from the side, ended 17 deg off (the pure-pursuit path never got
                         # to the end heading) and clipped the goal with its corner. A lead-in point LEAD in back along the heading makes the approach straight.
                         hh = math.radians(pose[2])
-                        for lead_len in (l for l in (LEAD_IN, 6, 4) if l <= math.hypot(p1[0] - p0[0], p1[1] - p0[1]) - 2):   # not behind where the leg starts
+                        for lead_len in (l for l in (LEAD_IN, 8, 6, 4) if l <= math.hypot(p1[0] - p0[0], p1[1] - p0[1]) - 2):   # not behind where the leg starts
                             lead = (p1[0] - lead_len * math.sin(hh), p1[1] - lead_len * math.cos(hh))
                             if goal_overlap(start, (lead[0], lead[1], pose[2])) <= 0.3:
                                 keep = [q for q in pts[:-1] if math.hypot(q[0] - p1[0], q[1] - p1[1]) > lead_len + 2]
@@ -1234,8 +1234,8 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                             hA = bearing(ptsA[-2], ptsA[-1])
                         else:
                             hA = cur_h
-                        if abs(wrap(pose[2] - hA)) > 2:
-                            cmds += [f"chassis.pid_turn_set({num(wrap(pose[2]), 1)}_deg, {TURN_SPEED});   // exact heading at the pin/goal", TURN_WAIT]
+                        # faces the target point from where it really stopped (12-21 run13: the lead stop was 1.2 in to the side, a fixed heading then left that offset to the end, and the corner caught the goal 2.7 in short)
+                        cmds += [f"chassis.pid_turn_set({{{num(p1[0])}_in, {num(p1[1])}_in}}, ez::fwd, {TURN_SPEED});   // faces the pin/goal from wherever it stopped", TURN_WAIT]
                         p0, pts = lead, [lead, p1]
                         cur_h = wrap(pose[2])
                     # the end: a heading that differs from the travel direction is a boomerang end. a pickup or score must face its target, so the bar is lower

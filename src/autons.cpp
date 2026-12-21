@@ -439,7 +439,7 @@ void seventh_auton() {
   auton::lift_when(0, 0, 8.1);   // the lift was already going up when it left the stop
   chassis.pid_odom_set({{-3.5_in, 16.3_in}, ez::fwd, 90}, true);
   chassis.pid_wait();   // lined up on the pin/goal: a full stop at the lead point
-  chassis.pid_turn_set(93_deg, 100);   // exact heading at the pin/goal
+  chassis.pid_turn_set({4.5_in, 16_in}, ez::fwd, 100);   // faces the pin/goal from wherever it stopped
   chassis.pid_wait();
   chassis.pid_odom_set({{4.5_in, 16_in}, ez::fwd, 80}, true);   // straight in onto the pin/goal, to the odom position: a wheel-distance drive overshot 2.5 in at the first goal (12-21 run11)
   chassis.pid_wait();
@@ -469,7 +469,7 @@ void seventh_auton() {
   auton::lift_when(13.4, 31.2, 16.3);   // the lift started moving at this spot in the recording
   chassis.pid_odom_set({{13.5_in, 32.2_in}, ez::fwd, 80}, true);
   chassis.pid_wait();   // lined up on the pin/goal: a full stop at the lead point
-  chassis.pid_turn_set(-178_deg, 100);   // exact heading at the pin/goal
+  chassis.pid_turn_set({13.2_in, 24.2_in}, ez::fwd, 100);   // faces the pin/goal from wherever it stopped
   chassis.pid_wait();
   chassis.pid_odom_set({{13.2_in, 24.2_in}, ez::fwd, 80}, true);   // straight in onto the pin/goal, to the odom position: a wheel-distance drive overshot 2.5 in at the first goal (12-21 run11)
   chassis.pid_wait();
