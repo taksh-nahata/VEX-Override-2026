@@ -188,8 +188,31 @@ std::int32_t current_ma() {
   return motor.get_current_draw();
 }
 
+// the lift's height above the floor. the distance sensor looks straight down from the claw, so over a goal (3.25 in tall and up) it reads the goal's top, not the floor: the lift
+// thought it was lower than it was and never came down to score (12-21 run16, it dropped the cup in the air). so the height comes from the lift's rotation sensor, which cannot
+// be fooled by what is underneath: ROT_H0 + ROT_H_PER_DEG * degrees (fit to the distance sensor over open floor, 14 points, within 0.8 in). the distance sensor only trims it:
+// when the lift is still and the sensor agrees within SENSOR_AGREE_IN the offset follows it slowly (floor, whatever small error the fit has); when it disagrees (a goal or a cup below)
+// it is ignored. with no rotation reading it falls back to the distance sensor alone.
+constexpr double ROT_H0 = 1.30, ROT_H_PER_DEG = 0.46;
+constexpr double SENSOR_AGREE_IN = 1.0, OFFSET_MAX_IN = 1.0, OFFSET_RATE = 0.05;
+double sensor_offset = 0;
+bool height_valid = false;
+
 double claw_distance_in() {
-  return claw_distance.get() / 25.4;
+  int mm = claw_distance.get();
+  bool sees = mm > 0 && mm < 9999;
+  double sensor_h = mm / 25.4;
+  if (raw_angle() > 360) {   // rotation read failed
+    height_valid = sees;
+    return sees ? sensor_h : 0;
+  }
+  height_valid = true;
+  double rot_h = ROT_H0 + ROT_H_PER_DEG * position();
+  std::int32_t v = rotation.get_velocity();
+  bool still = v != PROS_ERR && std::abs(v) / 100.0 < 8;   // deg/s: the sensor lags while it moves
+  if (sees && still && std::fabs(sensor_h - (rot_h + sensor_offset)) < SENSOR_AGREE_IN)
+    sensor_offset = std::clamp(sensor_offset + OFFSET_RATE * (sensor_h - rot_h - sensor_offset), -OFFSET_MAX_IN, OFFSET_MAX_IN);
+  return rot_h + sensor_offset;
 }
 
 void toggle_limits() { limits_on = !limits_on; }
@@ -220,7 +243,7 @@ void start_seek_task() {
   static pros::Task seek([] {
     while (true) {
       if (LIFT_TRACE && trace_on)   // a repeated mm value means the sensor has not produced a new reading yet
-        std::printf("L,%lu,%d,%.1f,%d,%d,%.1f\n", static_cast<unsigned long>(pros::millis()), static_cast<int>(claw_distance.get()), position(), homing ? 1 : 0, want, target_in);
+        std::printf("L,%lu,%d,%.1f,%d,%d,%.1f,%.1f\n", static_cast<unsigned long>(pros::millis()), static_cast<int>(claw_distance.get()), position(), homing ? 1 : 0, want, target_in, claw_distance_in());   // last column: the height the lift controller uses (in)
       if (async_seek) {
         if (homing) update(0);
         else async_seek = false;   // arrived, or the driver took over
@@ -247,9 +270,8 @@ void go_to_pin() { go_to_height(3.6); }
 void go_to_extract_pin() { go_to_height(5.9); }
 
 void update(int stick) {
-  int mm = claw_distance.get();
-  bool sees_something = mm > 0 && mm < 9999;  // 9999 = sees nothing
-  double height_in = mm / 25.4;
+  double height_in = claw_distance_in();   // rotation sensor height, trimmed by the distance sensor when they agree
+  bool sees_something = height_valid;
 
   if (std::abs(stick) > 10) {  // manual control cancels the preset
     homing = false;

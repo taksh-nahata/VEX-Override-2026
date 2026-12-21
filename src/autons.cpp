@@ -529,7 +529,6 @@ void eighth_auton() {
   chassis.pid_odom_set({{14.8_in, 22.8_in}, ez::fwd, 80}, true);   // straight in onto the pin/goal, to the odom position: a wheel-distance drive overshot 2.5 in at the first goal (12-21 run11)
   chassis.pid_wait();
   lift::move_to(5.3, 800, 1.5);
-  auton::flip_toggles();   // you spun the toggle here: flips it to the auton's color
   claw::open();
   chassis.pid_odom_set({{14.5_in, 30.8_in}, ez::rev, 80}, true);
   chassis.pid_wait();
