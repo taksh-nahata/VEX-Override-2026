@@ -706,7 +706,7 @@ void eleventh_auton() {
   align::start();
   auton::tight_stops(true);
   chassis.pid_turn_chain_constant_set(3_deg);
-  auton::flip_toggles();   // waits until the toggles are the right color
+  toggles::go_to(toggles::RED);   // waits until the toggles are the right color
   claw::grab(50);
   claw::keep_closing();
   auton::lift_when(0, 0, 7.6);
@@ -725,20 +725,20 @@ void eleventh_auton() {
   chassis.pid_wait();
   // second pickup
   auton::lift_when(2.4, 15.4, 2);
-  chassis.pid_turn_set({-18.3_in, 37.2_in}, ez::fwd, 100);
+  chassis.pid_turn_set({-15.3_in, 37.2_in}, ez::fwd, 100);   // was -18.3: 3 in too far in (run24, run25)
   chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{{-12.9_in, 31.3_in}, ez::fwd, 110},
-                        {{-18.3_in, 37.2_in}, ez::fwd, 35}}, true);
+  chassis.pid_odom_set({{{-10.3_in, 31.0_in}, ez::fwd, 110},
+                        {{-15.3_in, 37.2_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
   // second score: turn at the goal and drive in, one move
-  chassis.pid_turn_set({-16.93_in, 23.9_in}, ez::fwd, 100);
+  chassis.pid_turn_set({-17.94_in, 23.78_in}, ez::fwd, 100);
   lift::go_async(18.4);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(-16.8, 26.4, 6.1);
-  chassis.pid_odom_set({{{-16.6_in, 31.9_in}, ez::fwd, 100},
-                        {{-16.93_in, 23.9_in}, ez::fwd, 70}}, true);   // x was -18.93: 2 in too far in on the robot (run24)
+  auton::lift_when(-17.5, 26.2, 6.1);
+  chassis.pid_odom_set({{{-16.4_in, 31.6_in}, ez::fwd, 100},
+                        {{-17.94_in, 23.78_in}, ez::fwd, 70}}, true);
   chassis.pid_wait();
   lift::move_to(6.1, 800, 1.5);
   claw::open();
@@ -755,12 +755,14 @@ void eleventh_auton() {
   claw::grab(450);
   claw::keep_closing();
   lift::go_async(19.6);
-  // third score
+  // third score: to a lead point on the goal's line first, stop, then face the goal and drive in (run25: the pickup stopped 6 in early, and aiming at the goal from there
+  // left it 26 deg off the recorded heading, so the drop missed)
+  chassis.pid_odom_set({{-35.1_in, 14.1_in}, ez::fwd, 100}, true);
+  chassis.pid_wait();
   chassis.pid_turn_set({-27.12_in, 14.0_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
   auton::lift_when(-29.6, 14.0, 9.6);
-  chassis.pid_odom_set({{{-35.1_in, 14.1_in}, ez::fwd, 100},
-                        {{-27.12_in, 14.0_in}, ez::fwd, 70}}, true);
+  chassis.pid_odom_set({{-27.12_in, 14.0_in}, ez::fwd, 80}, true);
   chassis.pid_wait();
   lift::move_to(9.6, 800, 1.5);
   claw::open();
