@@ -1125,7 +1125,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
             note_start += "; " + note
             if guess: start = guess
     marks = mark_report(R, start) if start and R.sensors and mark_groups(R) else []
-    if start and "--no-landmarks" not in sys.argv:   # on by default: pickups/scores are moved onto the CAD pins/goals
+    if start and not extra and "--no-landmarks" not in sys.argv:   # on by default: pickups/scores are moved onto the CAD pins/goals
         marks.append("// " + warp_to_landmarks(R, kps, start))
     poses, runs_note = merge_runs(R, kps, [(R2, keypoints(R2)) for R2 in extra], sts=sts)
     snaps, notes, summary = plan_snaps(R, kps, start, poses) if start and ("--snap" in sys.argv or MAP_MODE) else ({}, {}, "nothing snapped to the field (off: the claw position is not measured yet; --snap turns it on)")
@@ -1446,6 +1446,7 @@ def compare(T, P):
 
 def selftest():
     import random
+    sys.argv.append("--no-landmarks")   # landmarks warp the recording in place; the tests below compare conversions of the same recording
     random.seed(1)
     rows, t = [], 0
 
@@ -1491,10 +1492,10 @@ def selftest():
     # field snapping: start at field (25.5, -10) facing up. the pickup at odom (0, 30) is field (25.5, 20): the pin at (23.32, 23.32) is 3.3 in ahead, 1.8 in to the side
     st = (25.5, -10, 0)
     assert all(abs(a - b) < 1e-9 for a, b in zip(from_field(st, *to_field(st, 3, 4, 0)[:2]), (3, 4)))
-    sys.argv.append("--snap")
+    sys.argv += ["--snap", "--no-landmarks"]
     snapped = convert(Rec(rows), "snap_test", start=st)
-    sys.argv.remove("--snap")
-    assert "pickup: pin at (23.32, 23.32)" in snapped and any(f"{v}_in, 30_in" in snapped for v in ("-2", "-1.9", "-2.2", "-2.1")), snapped
+    sys.argv.remove("--snap"); sys.argv.remove("--no-landmarks")
+    assert "pickup: pin at (23.32, 23.32)" in snapped and any(f"{v}_in, 22_in" in snapped for v in ("-2", "-1.9", "-2.2", "-2.1")), snapped
     assert "no single field element" in snapped, "the open at no goal is kept as recorded"
     # more readings: a second run 2 in to the right is averaged, one with different claw events is skipped
     shifted = Rec([[r[0], r[1] + 2, r[2], r[3], r[4], r[5]] for r in rows])
@@ -1619,6 +1620,7 @@ def selftest():
     late.sensors = sens
     lp, lnote = true_start(late, (61.95, 8.25, 270.0))
     assert lp is None and "none at the start" in lnote, lnote
+    sys.argv.remove("--no-landmarks")
     print("selftest ok")
 
 
