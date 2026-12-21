@@ -1163,7 +1163,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
         pickup, score = bool(close_ev), any(e[1] == "open" for e in K["events"])
         # a stop just before a pickup (12-21: the recording paused 3.6 in short of it, the fast leg ended with the claw tip touching the pin) is part of the slow approach too
         near_pickup = k + 1 < len(kps) and any(e[1] == "close" for e in kps[k + 1]["events"]) and math.hypot(poses[k + 1][0] - pose[0], poses[k + 1][1] - pose[1]) < SLOW_DIST + 4
-        slowz = pickup or near_pickup
+        slowz = pickup or (near_pickup and not score)
         first_move, mid, post_turn, drive_cmd, start_turn_cmd, length = [], [], [], None, None, 0
         wait = "chassis.pid_wait();" if K["still"] or K["events"] and any(e[1] == "close" for e in K["events"]) else "chassis.pid_wait_quick_chain();"
 
@@ -1265,7 +1265,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                         h = f", {num(w[2], 1)}_deg" if w[2] is not None else ""
                         return f"{{{{{num(w[0])}_in, {num(w[1])}_in{h}}}, {dr}, {w[3]}}}"
                     if lead_used:
-                        cmds.append(f"chassis.pid_drive_set({num(lead_used)}_in, {end_speed});   // straight in, heading held, onto the pin/goal")
+                        cmds.append(f"chassis.pid_odom_set({{{{{num(p1[0])}_in, {num(p1[1])}_in}}, ez::fwd, {end_speed}}}, true);   // straight in onto the pin/goal, to the odom position: a wheel-distance drive overshot 2.5 in at the first goal (12-21 run11)")
                     elif len(wps) == 1 and rev and last and wps[0][2] is None and blocked_prev and seg_len >= 3:
                         ux, uy = (p1[0] - p0[0]) / (seg_len or 1), (p1[1] - p0[1]) / (seg_len or 1)   # the way it travels: backing further along it clears the goal
                         hs = [pose[2]] + ([poses[k + 1][2]] if k + 1 < len(poses) else [])

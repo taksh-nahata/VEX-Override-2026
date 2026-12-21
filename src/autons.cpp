@@ -441,7 +441,7 @@ void seventh_auton() {
   chassis.pid_wait();   // lined up on the pin/goal: a full stop at the lead point
   chassis.pid_turn_set(93_deg, 100);   // exact heading at the pin/goal
   chassis.pid_wait();
-  chassis.pid_drive_set(8_in, 35);   // straight in, heading held, onto the pin/goal
+  chassis.pid_odom_set({{4.5_in, 16_in}, ez::fwd, 80}, true);   // straight in onto the pin/goal, to the odom position: a wheel-distance drive overshot 2.5 in at the first goal (12-21 run11)
   chassis.pid_wait();
   align::fix();   // a wall is in sensor range here: moves the odom toward what the sensors read (Kalman gain, align.cpp)
   lift::move_to(4.1, 800, 1.5);
@@ -471,7 +471,7 @@ void seventh_auton() {
   chassis.pid_wait();   // lined up on the pin/goal: a full stop at the lead point
   chassis.pid_turn_set(-178_deg, 100);   // exact heading at the pin/goal
   chassis.pid_wait();
-  chassis.pid_drive_set(8_in, 80);   // straight in, heading held, onto the pin/goal
+  chassis.pid_odom_set({{13.2_in, 24.2_in}, ez::fwd, 80}, true);   // straight in onto the pin/goal, to the odom position: a wheel-distance drive overshot 2.5 in at the first goal (12-21 run11)
   chassis.pid_wait();
   lift::move_to(6, 800, 1.5);
   claw::open();
