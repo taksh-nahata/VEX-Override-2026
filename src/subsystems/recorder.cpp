@@ -15,7 +15,7 @@ namespace recorder {
 constexpr int MAX_ROWS = 7200;   // 6 minutes at 20 rows a second, about 170 KB
 constexpr int SAMPLE_MS = 50;
 constexpr int LINE_GAP_MS = 10;  // wired (USB) link: 10 ms per line, ~2.5x faster than the 25 ms the wireless link needed. rows are checksummed and sent twice (forward + reverse), so a few lost rows are recovered; if a print loses many, raise this back to 25
-struct Row { std::uint32_t t; float x, y, th, lift; std::uint8_t claw; short d[ALIGN_N]; };   // d: the wall distance sensors in mm, -1 = nothing
+struct Row { std::uint32_t t; float x, y, th, lift; int claw; short d[ALIGN_N]; };   // d: the wall distance sensors in mm, -1 = nothing
 Row rows[MAX_ROWS];
 volatile bool want = false;          // the button wants a recording
 volatile bool active = false;        // recording
@@ -168,7 +168,7 @@ void initialize() {
           if (mark_at && now >= mark_at + MARK_MS) { mark_at = 0; mark_done = true; }
           rows[c] = {now - t0, static_cast<float>(chassis.odom_x_get()), static_cast<float>(chassis.odom_y_get()),
                      static_cast<float>(chassis.odom_theta_get()), static_cast<float>(lift::claw_distance_in()),
-                     static_cast<std::uint8_t>(closed | (toggles::spinning() << 1) | ((closed && claw::gripped()) << 2) | (marking << 3))};   // bit 0 = claw closed, bit 1 = a toggle is spinning, bit 2 = the claw closed ON something (its current spiked), bit 3 = a deliberate sensor reading (mark)
+                     closed | (toggles::spinning() << 1) | ((closed && claw::gripped()) << 2) | (marking << 3) | (lift::is_homing() << 4) | (static_cast<int>(std::lround(lift::target() * 2)) << 5)};   // bit 0 = claw closed, bit 1 = a toggle is spinning, bit 2 = the claw closed ON something (its current spiked), bit 3 = a deliberate sensor reading (mark)
           for (int k = 0; k < ALIGN_N; k++) rows[c].d[k] = is_replay || marking ? static_cast<short>(align::raw_mm(k)) : -1;
           count = c + 1;
           next += SAMPLE_MS;

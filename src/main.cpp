@@ -49,6 +49,7 @@ void run_selected_auton() {
     char hb[96];
     std::printf("HEALTH %s\n", sensorcheck::check(hb, sizeof hb) ? hb : "OK");   // a dead sensor shows up in the log of every run
   }
+  auton::lift_when_cancel();   // no waiting lift trigger from an earlier run can fire in this one
   lift::trace(true);
   auton_options[auton_index].fn();
   lift::trace(false);
