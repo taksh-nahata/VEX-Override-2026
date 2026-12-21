@@ -170,18 +170,19 @@ void recorded_left() {
   lift::go_to_height(2);
   claw::grab(50);  // waits until it has it
   claw::keep_closing();
-  chassis.pid_odom_set({{8.5_in, 12_in, 90_deg}, ez::fwd, 90}, true);
+  chassis.pid_odom_set({{11.5_in, 10_in, 95_deg}, ez::fwd, 90}, true);
   lift::go_async(9.5);   // starts the lift, the drive doesn't wait for it
   chassis.pid_wait();
-  lift::move_to(5.5, 800, 1.5);
+  lift::move_to(7.5, 800, 1.5);
   claw::open();  // pulls in while it drives to the pickup
-  chassis.pid_odom_set({{0_in, 12_in}, ez::rev, 45}, true);
+  lift::move_to(12, 800, 1.5);
+  chassis.pid_odom_set({{0_in, 11_in}, ez::rev, 45}, true);
   lift::go_async(1.65);   // starts the lift, the drive doesn't wait for it
   claw::close();
   chassis.pid_wait();
   chassis.pid_turn_set(31_deg, 100);
   chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{12.5_in, 29.5_in}, ez::fwd, 60}, true);
+  chassis.pid_odom_set({{15.5_in, 36.5_in}, ez::fwd, 60}, true);
   chassis.pid_wait();
   claw::grab(50);  // waits until it has it
   claw::keep_closing();

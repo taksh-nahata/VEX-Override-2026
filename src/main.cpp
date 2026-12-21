@@ -40,6 +40,10 @@ void run_selected_auton() {
   align::expected = auton_options[auton_index].start;
   toggles::set_color(auton::alliance);
   auton::tight_stops(false);   // a generated auton can ask for tighter stops, the next one starts from the normal ones again
+  {
+    char hb[96];
+    std::printf("HEALTH %s\n", sensorcheck::check(hb, sizeof hb) ? hb : "OK");   // a dead sensor shows up in the log of every run
+  }
   lift::trace(true);
   auton_options[auton_index].fn();
   lift::trace(false);
@@ -91,6 +95,11 @@ void initialize() {
         continue;
       }
       debug_screen();
+      {
+        char hb[64];
+        int bad = sensorcheck::check(hb, sizeof hb);
+        pros::screen::print(TEXT_MEDIUM, 10, "%-3s %-40s", bad ? "BAD" : "ok", hb);
+      }
       if (align::installed() && !pros::competition::is_autonomous()) {   // how to nudge the robot onto the selected auton's start (the auton itself prints its own result here)
         char buf[64];
         align::expected = auton_options[auton_index].start;

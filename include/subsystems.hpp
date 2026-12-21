@@ -9,6 +9,7 @@ extern ez::tracking_wheel horizontal_tracker;
 extern ez::tracking_wheel vertical_tracker;
 
 #include "subsystems/align.hpp"
+#include "subsystems/sensorcheck.hpp"
 #include "subsystems/claw.hpp"
 #include "subsystems/lift.hpp"
 #include "subsystems/livemap.hpp"
