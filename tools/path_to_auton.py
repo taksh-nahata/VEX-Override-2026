@@ -369,7 +369,8 @@ GOALS = [("center goal 8.7in", 0, 0), ("neutral goal 5.8in", -A, B), ("neutral g
          ("neutral goal 5.8in", A, -B), ("neutral goal 5.8in", B, -A), ("blue alliance goal 3.25in", A, B),
          ("blue alliance goal 3.25in", B, A), ("red alliance goal 3.25in", -A, -B), ("red alliance goal 3.25in", -B, -A)]
 LEAD_IN = 8.0   # in: the straight last leg into a pickup/score
-PICKUP_DEEPER = 4.5   # in: 12-21 run12 reached the planned point exactly on heading and still missed the second pin by ~3 in (1.5 -> 4.5)
+SCORE_DEEPER = 1.5   # in: a score goes this much further in than the claw tip over the goal centre; the robot CAD (goal_overlap) says the body touches the goal at 2.0 (12-21 run14: 'go in more')
+PICKUP_DEEPER = 6.0   # in: 12-21 run12 reached the planned point exactly on heading and still missed the second pin by ~3 in (1.5 -> 4.5)
 CLAW_REACH = 8.56   # in, robot center to the claw's grip point (the full-robot CAD). --map uses it instead of learning it from the recording: a recording made with the claw off says nothing about it
 REACH_WINDOW, SIDE_WINDOW, MAX_SHIFT = (2, 20), 6, 6   # in: an element counts if it is this far ahead of the robot center, this close to its line, and snapping moves it no more than MAX_SHIFT
 
@@ -803,7 +804,7 @@ def warp_to_landmarks(R, kps, st):
         if dist > 14:
             notes.append(f"kp{k}: no pin/goal within 14 in of the claw tip ({name}, {dist:.0f} in), left as recorded")
             continue
-        reach = CLAW_REACH - (PICKUP_DEEPER if kinds[-1] == "close" else 0)   # a pickup goes in further than the grip point: the pin has to be inside the claw
+        reach = CLAW_REACH - (PICKUP_DEEPER if kinds[-1] == "close" else SCORE_DEEPER)   # a pickup goes in further than the grip point: the pin has to be inside the claw
         cx, cy = ex - reach * math.sin(h), ey - reach * math.cos(h)
         tx, ty = from_field(st, cx, cy)
         d[k] = (tx - x, ty - y)
@@ -1031,7 +1032,8 @@ def shortcut(st, pts, rev, end_in_goal):
     """Speed: the hand-driven recording wiggles (it swings out to line up, goes round things). The robot takes the straightest line between the points that its outline (CAD) can drive without
     touching a goal or a single stack, and turns to the exact heading at the stops. Pins near the end of the drive are the thing it is going to, so they don't count there."""
     f_end = to_field(st, pts[-1][0], pts[-1][1], 0)
-    extra = [(px, py, 9.0, 2.0) for px, py in PINS if math.hypot(px - f_end[0], py - f_end[1]) > 14]
+    f_beg = to_field(st, pts[0][0], pts[0][1], 0)   # a pin next to where the drive starts is the one it just picked up (or is leaving): not an obstacle
+    extra = [(px, py, 9.0, 2.0) for px, py in PINS if math.hypot(px - f_end[0], py - f_end[1]) > 14 and math.hypot(px - f_beg[0], py - f_beg[1]) > 14]
     out, i = [pts[0]], 0
     while i < len(pts) - 1:
         j = len(pts) - 1
@@ -1147,6 +1149,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
     commanded = R.lift[0]   # the last lift height the code asked for
     pending = None          # a lift raise that rides along with the next drive
     prev, post_h = None, None
+    real_xy = (poses[0][0], poses[0][1])
 
     for k, K in enumerate(kps):
         if k in skip:
@@ -1195,7 +1198,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                 cur_h = R.th[s] if start_turn else (turned_h if turned_h is not None else prev_pose[2])   # the way the robot faces when this drive starts
                 for si, (a0, a1) in enumerate(subs):
                     last = si == len(subs) - 1
-                    p0 = (prev_pose[0], prev_pose[1]) if si == 0 else (R.x[a0], R.y[a0])
+                    p0 = (real_xy[0], real_xy[1]) if si == 0 else (R.x[a0], R.y[a0])   # where the robot really is: the last point it was sent to (a recorded 3 in hop after a pickup is not driven, 12-21 run14 started the last leg 3 in sideways)
                     p1 = (pose[0], pose[1]) if last else (R.x[a1], R.y[a1])
                     pts = [p0, p1] if k in direct else rdp([p0] + [(R.x[i], R.y[i]) for i in range(a0 + 1, a1)] + [p1], RDP_EPS)
                     dot = sum((R.x[i + 1] - R.x[i]) * math.sin(math.radians(R.th[i])) + (R.y[i + 1] - R.y[i]) * math.cos(math.radians(R.th[i]))
@@ -1203,7 +1206,8 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                     rev = dot < 0
                     drive_rev = rev
                     if start and "--no-clear" not in sys.argv:
-                        npts = clear_pts(start, pts if "--no-shortcut" in sys.argv else shortcut(start, pts, rev, last and goal_overlap(start, pose) > 0.5), rev, last and goal_overlap(start, pose) > 0.5)
+                        into = last and (pickup or score)   # a pickup/score ends on its target: the last stretch is allowed to touch it (the straight-in handles the heading)
+                        npts = clear_pts(start, pts if "--no-shortcut" in sys.argv else shortcut(start, pts, rev, into), rev, into)
                         if len(npts) != len(pts):
                             out.append(f"// key point {k}: the straight drive would sweep the robot through a goal (robot CAD outline), so it goes around it")
                         pts = npts
@@ -1218,7 +1222,13 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                                 keep = [q for q in pts[:-1] if math.hypot(q[0] - p1[0], q[1] - p1[1]) > lead_len + 2]
                                 pts = (keep if keep else [pts[0]]) + [lead, p1]
                                 lead_used = lead_len
-                                if len(pts) >= 3 and abs(wrap(bearing(pts[-3], pts[-2]) - pose[2])) < 8:
+                                run_in, aligned = 0.0, len(pts) >= 3   # every piece of the path in the last LOOK_IN inches (the robot's look-ahead) must already run along the heading: a corner closer than that gets cut
+                                for qa, qb in zip(reversed(pts[:-2]), reversed(pts[1:-1])):
+                                    if run_in >= 16:
+                                        break
+                                    aligned = aligned and abs(wrap(bearing(qa, qb) - pose[2])) < 8
+                                    run_in += math.hypot(qb[0] - qa[0], qb[1] - qa[1])
+                                if aligned:
                                     lead_used = None   # it is already coming in along the line: no need to stop and turn, one smooth move (it still creeps at the end)
                                 break
                     if "--debug-pts" in sys.argv: print(f"//DBG kp{k} pts {[(round(a,1), round(b,1)) for a, b in pts]}")
@@ -1250,7 +1260,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                     # the end: a heading that differs from the travel direction is a boomerang end. a pickup or score must face its target, so the bar is lower
                     back = next((p for p in reversed(pts[:-1]) if math.hypot(pts[-1][0] - p[0], pts[-1][1] - p[1]) >= 5), pts[0])
                     facing = bearing(back, pts[-1]) + (180 if rev else 0)
-                    with_heading = last and not end_turn and abs(wrap(pose[2] - facing)) > (4 if pickup or score else HEADING_MIN)
+                    with_heading = last and not end_turn and not rev and abs(wrap(pose[2] - facing)) > (4 if pickup or score else HEADING_MIN)
                     seg_len = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:]))
                     length += seg_len
                     cur_h = wrap(pose[2]) if with_heading else facing
@@ -1369,6 +1379,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                     continue
                 out.append(f"lift::move_to({num(a[2])}{'' if a[2] > commanded else ', 800, 1.5'});")
                 commanded = a[2]
+        real_xy = (pose[0], pose[1]) if (drive_cmd or prev is None) else real_xy
         prev, prev_pose = K, pose
 
     body = "\n".join(l if l.startswith(" ") else "  " + l for l in out)
