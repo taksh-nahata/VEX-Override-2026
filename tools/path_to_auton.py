@@ -824,6 +824,9 @@ def warp_to_landmarks(R, kps, st, walls=None):
         tip = (f[0] + CLAW_REACH * math.sin(h), f[1] + CLAW_REACH * math.cos(h))
         pool = [(p[0], p[1], f"pin at ({p[0]:g}, {p[1]:g})") for p in PINS] if kinds[-1] == "close" else [(gx, gy, n) for n, gx, gy in GOALS]
         dist, ex, ey, name = min((math.hypot(ex - tip[0], ey - tip[1]), ex, ey, n) for ex, ey, n in pool)
+        second = sorted(math.hypot(ex - tip[0], ey - tip[1]) for ex, ey, n in pool)[1]
+        if 14 < dist <= 18 and second > 1.8 * dist and kinds[-1] == "close":   # a hand-pushed recording can drift 15 in by its third pickup (12-21 run17); one pin that much nearer than all the others is the one it grabbed
+            dist = 0
         if dist > 14:
             if walls and k in walls:
                 tx, ty = from_field(st, f[0] + walls[k][0], f[1] + walls[k][1])
@@ -1408,7 +1411,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
         acts.sort(key=lambda a: a[0])
         for j, a in enumerate(acts):
             if a[1] == "close":
-                out += ["claw::grab(50);  // waits until it has it", "claw::keep_closing();"]
+                out += [f"claw::grab({50 if K is kps[0] else 450});  // waits until it has it: the robot must not leave before the claw has closed on the pin (12-21 run17)", "claw::keep_closing();"]
             elif a[1] == "open":
                 out.append("claw::open();")
             elif a[1] == "toggle":
@@ -1545,7 +1548,7 @@ def selftest():
     code = convert(Rec(rows), "test_auton")
     print(code)
     assert code.count("pid_odom_set") == 3 and "ez::rev" in code, "should find 2 forward drives and 1 reverse"
-    assert "claw::grab(50)" in code and "claw::open()" in code
+    assert "claw::grab(" in code and "claw::open()" in code
     assert code.count("auton::flip_toggles()") == 1, "one toggle spin = one flip"
     assert __import__("re").search(r"lift_when\([^)]*, 21", code).start() > code.index("claw::keep_closing()"), "the raise rides along with the next drive, after the grab"
     assert "pid_turn_set(90_deg" in code or "pid_turn_set({" in code

@@ -126,8 +126,8 @@ void keep_closing() {
 bool closed() { return is_closed && (state == IDLE || state == HOLDING); }  // true once it has finished gripping
 
 bool grab(int timeout_ms) {
-  close();
-  std::uint32_t t0 = pros::millis();
+  if (state != CLOSING) close();   // already closing (claw_close_when started it on the way in): keep that going, don't restart it
+  std::uint32_t t0 = state == CLOSING ? started : pros::millis();   // timeout counts from when the claw started closing
   while ((state == CLOSING || state == OPENING) && pros::millis() - t0 < (std::uint32_t)timeout_ms) pros::delay(10);   // OPENING: close() is waiting for the open to finish
   if (state == CLOSING) {   // timer ran out: stop spinning. if it was pulling hard it very likely has the thing, so count that as a grip
     grip_stop = peak > GRIP_MA + 150;
