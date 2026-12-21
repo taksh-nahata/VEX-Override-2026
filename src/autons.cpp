@@ -715,7 +715,7 @@ void eleventh_auton() {
   chassis.pid_wait();
   chassis.pid_turn_set({-9.3_in, 14.3_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(-6.8, 14.1, 4.2);   // lowers over the last inches of the straight
+  auton::lift_when(-9.3, 14.3, 4.2, 5);   // lowers over the last inches of the straight
   chassis.pid_odom_set({{-9.3_in, 14.3_in}, ez::fwd, 80}, true);
   chassis.pid_wait();
   lift::move_to(4.2, 800, 1.5);
@@ -724,7 +724,7 @@ void eleventh_auton() {
   chassis.pid_odom_set({{4.6_in, 12.6_in}, ez::rev, 90}, true);
   chassis.pid_wait();
   // second pickup
-  auton::lift_when(2.4, 15.4, 2);
+  auton::lift_when(2.4, 15.4, 2, 4.5);
   chassis.pid_turn_set({-15.3_in, 37.2_in}, ez::fwd, 100);   // was -18.3: 3 in too far in (run24, run25)
   chassis.pid_wait_quick_chain();
   chassis.pid_odom_set({{{-10.3_in, 31.0_in}, ez::fwd, 110},
@@ -736,7 +736,7 @@ void eleventh_auton() {
   chassis.pid_turn_set({-17.94_in, 23.78_in}, ez::fwd, 100);
   lift::go_async(18.4);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(-17.5, 26.2, 6.1);
+  auton::lift_when(-17.94, 23.78, 6.1, 5);
   chassis.pid_odom_set({{{-16.4_in, 31.6_in}, ez::fwd, 100},
                         {{-17.94_in, 23.78_in}, ez::fwd, 70}}, true);
   chassis.pid_wait();
@@ -761,7 +761,7 @@ void eleventh_auton() {
   chassis.pid_wait();
   chassis.pid_turn_set({-27.12_in, 14.0_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(-29.6, 14.0, 9.6);
+  auton::lift_when(-27.12, 14.0, 9.6, 5);
   chassis.pid_odom_set({{-27.12_in, 14.0_in}, ez::fwd, 80}, true);
   chassis.pid_wait();
   lift::move_to(9.6, 800, 1.5);

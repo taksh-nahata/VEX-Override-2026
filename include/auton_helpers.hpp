@@ -39,7 +39,7 @@ void settle(int max_ms = 800);   // after a move: waits until the robot has real
 void lift_after(double travel_in, double height);
 void lift_when_cancel();
 void claw_close_when(double x_in, double y_in);   // like lift_when, for the claw: closes it when the robot passes this spot (the last few inches of a pickup)
-void lift_when(double x_in, double y_in, double height);   // starts the lift once the robot passes this spot (odom, inches); goes in a background task, so the drive isn't held up. ends with the auton
+void lift_when(double x_in, double y_in, double height, double radius_in = 2.0);   // radius: how close counts as passed. 2 in only fires if the robot goes through the spot; a score's lowering uses the goal point and ~5 in, so a robot that stops short (run25: 2.5 in off, never fired) still lowers   // starts the lift once the robot passes this spot (odom, inches); goes in a background task, so the drive isn't held up. ends with the auton
 void tight_stops(bool on);   // true: odom moves quit within 0.5 in (small exit) / 1.5 in (big exit) instead of 1 / 3 in. false = the normal ones (default_constants). run_selected_auton resets it
 void wait_for_grab(int timeout_ms = 4000);   // while a move is running: waits until the claw has something, then stops the drive
 
