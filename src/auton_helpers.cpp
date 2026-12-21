@@ -89,6 +89,15 @@ void lift_when(double x, double y, double height) {
   });
 }
 
+void claw_close_when(double x, double y) {   // closes the claw once the robot is within 2 in of this spot: a long fast approach must not arrive with the claw already shut
+  int epoch = lift_when_epoch;
+  pros::Task([=] {
+    std::uint32_t t0 = pros::millis();
+    while (epoch == lift_when_epoch && pros::millis() - t0 < 6000 && std::hypot(chassis.odom_x_get() - x, chassis.odom_y_get() - y) > 2.0) pros::delay(10);
+    if (epoch == lift_when_epoch) claw::close();
+  });
+}
+
 void wait_for_grab(int timeout_ms) {
   std::uint32_t t0 = pros::millis();
   while (!claw::closed() && chassis.drive_mode_get() != ez::DISABLE && pros::millis() - t0 < (std::uint32_t)timeout_ms) pros::delay(10);

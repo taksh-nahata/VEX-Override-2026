@@ -1092,6 +1092,9 @@ def dogleg_skips(kps, poses):
         dev = abs((p1[0] - p0[0]) * vy - (p1[1] - p0[1]) * vx) / L
         if 0.1 < t < 0.9 and dev < MERGE_DEV and math.hypot(p1[0] - p0[0], p1[1] - p0[1]) < MERGE_IN and abs(wrap(p1[2] - p0[2])) > MERGE_TURN:
             skip.add(k)
+        elif (0.1 < t < 0.99 and dev < MERGE_DEV * 2 and any(e[1] == "close" for e in kps[k + 1]["events"])
+              and math.hypot(p2[0] - p1[0], p2[1] - p1[1]) < SLOW_DIST + 6):   # a pause just short of a pickup: the approach is one smooth move (it creeps through the last inches anyway)
+            skip.add(k)
     return skip
 
 
@@ -1143,7 +1146,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
     direct = {k + 1 for k in skip}
     commanded = R.lift[0]   # the last lift height the code asked for
     pending = None          # a lift raise that rides along with the next drive
-    prev = None
+    prev, post_h = None, None
 
     for k, K in enumerate(kps):
         if k in skip:
@@ -1165,14 +1168,15 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
         near_pickup = k + 1 < len(kps) and any(e[1] == "close" for e in kps[k + 1]["events"]) and math.hypot(poses[k + 1][0] - pose[0], poses[k + 1][1] - pose[1]) < SLOW_DIST + 4
         slowz = pickup or (near_pickup and not score)
         first_move, mid, post_turn, drive_cmd, start_turn_cmd, length = [], [], [], None, None, 0
+        turned_h, post_h = post_h, None   # the heading the last move really left it with when that was a turn in place at the end (not the stop's recorded one)
         wait = "chassis.pid_wait();" if K["still"] or K["events"] and any(e[1] == "close" for e in K["events"]) else "chassis.pid_wait_quick_chain();"
 
         if prev is not None:
             m0, m1 = prev["b"], K["a"]
             s = next((i for i in range(m0, m1 + 1) if R.dist(i, m0) > 1.5), None)
             if s is None:   # it never went anywhere: at most a turn in place
-                if abs(R.th[m1] - R.th[m0]) > 8:
-                    start_turn_cmd = (R.th[m1], None, False)
+                if abs(wrap(pose[2] - prev_pose[2])) > 8:   # the heading it ends this stop with (the next drive starts from it), not the one it had when the stop began: a slow turn in place keeps counting as still
+                    start_turn_cmd = (pose[2], None, False)
                 d0 = d1 = None
             else:
                 start_turn = abs(R.th[s] - R.th[m0]) > TURN_MIN
@@ -1183,11 +1187,12 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                 if d1 <= d0 or R.dist(d0, d1) < 2:
                     d0 = d1 = None
                     if start_turn:
-                        start_turn_cmd = (R.th[s], None, False)
+                        start_turn_cmd = (pose[2], None, False)   # the heading the stop ends with: R.th[s] is where a slow turn in place happened to be when the position first moved (69 deg here, it ends at 174)
+            drive_rev = False
             if d0 is not None:
                 subs = [(d0, d1)] if k in direct else split_cusps(R, d0, d1)
                 cmds, length = [], 0.0
-                cur_h = R.th[s] if start_turn else prev_pose[2]   # the way the robot faces when this drive starts
+                cur_h = R.th[s] if start_turn else (turned_h if turned_h is not None else prev_pose[2])   # the way the robot faces when this drive starts
                 for si, (a0, a1) in enumerate(subs):
                     last = si == len(subs) - 1
                     p0 = (prev_pose[0], prev_pose[1]) if si == 0 else (R.x[a0], R.y[a0])
@@ -1196,6 +1201,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                     dot = sum((R.x[i + 1] - R.x[i]) * math.sin(math.radians(R.th[i])) + (R.y[i + 1] - R.y[i]) * math.cos(math.radians(R.th[i]))
                               for i in range(a0, a1))
                     rev = dot < 0
+                    drive_rev = rev
                     if start and "--no-clear" not in sys.argv:
                         npts = clear_pts(start, pts if "--no-shortcut" in sys.argv else shortcut(start, pts, rev, last and goal_overlap(start, pose) > 0.5), rev, last and goal_overlap(start, pose) > 0.5)
                         if len(npts) != len(pts):
@@ -1212,10 +1218,13 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                                 keep = [q for q in pts[:-1] if math.hypot(q[0] - p1[0], q[1] - p1[1]) > lead_len + 2]
                                 pts = (keep if keep else [pts[0]]) + [lead, p1]
                                 lead_used = lead_len
+                                if len(pts) >= 3 and abs(wrap(bearing(pts[-3], pts[-2]) - pose[2])) < 8:
+                                    lead_used = None   # it is already coming in along the line: no need to stop and turn, one smooth move (it still creeps at the end)
                                 break
                     if "--debug-pts" in sys.argv: print(f"//DBG kp{k} pts {[(round(a,1), round(b,1)) for a, b in pts]}")
                     aim = next((q for q in pts[1:] if math.hypot(q[0] - pts[0][0], q[1] - pts[0][1]) >= 5), pts[-1])   # the way it has to head to start
                     go = bearing(pts[0], aim) + (180 if rev else 0)
+                    if "--debug-pts" in sys.argv: print(f"//DBG2 kp{k} go={go:.0f} cur_h={cur_h:.0f} start_turn={start_turn} prev_h={prev_pose[2]:.0f} si={si}")
                     if si == 0 and start_turn:   # it turns to face where it is going, not to the heading the hand-driven recording happened to have (a robot can't slide sideways)
                         start_turn_cmd = (go, pts[1], rev)
                     if (si > 0 or not start_turn) and abs(wrap(go - cur_h)) > TURN_FIX:
@@ -1257,7 +1266,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                         slow_part = last and slowz and cum > seg_len - SLOW_DIST + 1e-9 and i < len(pts) - 1
                         wps.append((pts[i][0], pts[i][1], None, SLOW_SPEED if slow_part else fast))
                     wps[-1] = (p1[0], p1[1], wrap(pose[2]) if with_heading else None, end_speed)
-                    if len(wps) >= 2 and "--no-refine" not in sys.argv:   # the robot smooths the path and cuts corners: move the waypoints so the real path is the one you pushed
+                    if len(wps) >= 2 and "--refine" in sys.argv:   # the robot smooths the path and cuts corners: move the waypoints so the real path is the one you pushed
                         wps = refine_waypoints(p0, wps, [(R.x[i], R.y[i]) for i in range(a0, a1 + 1)] + [p1], "rev" if rev else "fwd")
                     dr = "ez::rev" if rev else "ez::fwd"
 
@@ -1283,6 +1292,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                 drive_cmd = "\n  ".join(cmds)
                 if end_turn:
                     post_turn = [f"chassis.pid_turn_set({num(wrap(R.th[m1]), 1)}_deg, {TURN_SPEED});", TURN_WAIT]
+                    post_h = wrap(R.th[m1])
 
             # the lift while driving: a raise that was waiting, then the height it is at on arrival (the pickup height for a pickup)
             def lift_line(h):   # a raise during a long drive waits until the robot is cruising, so its kick doesn't shove it while it speeds up
@@ -1320,7 +1330,10 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                 first_move += [t]
                 if drive_cmd or not mid:
                     first_move += [TURN_WAIT]
-            if pickup:
+            if pickup and drive_cmd and length >= 10 and start and not drive_rev:   # a long approach: the claw closes near the end of it, not at the start (it would arrive already shut)
+                hh = math.radians(pose[2])
+                first_move.append(f"auton::claw_close_when({num(pose[0] - 3.5 * math.sin(hh))}, {num(pose[1] - 3.5 * math.cos(hh))});  // closes 3.5 in before the pickup, in the background")
+            elif pickup:
                 first_move.append("claw::close();  // pulls in while it drives to the pickup")
             if drive_cmd:
                 first_move.append(drive_cmd)
@@ -1495,7 +1508,7 @@ def selftest():
     sys.argv += ["--snap", "--no-landmarks"]
     snapped = convert(Rec(rows), "snap_test", start=st)
     sys.argv.remove("--snap"); sys.argv.remove("--no-landmarks")
-    assert "pickup: pin at (23.32, 23.32)" in snapped and any(f"{v}_in, 22_in" in snapped for v in ("-2", "-1.9", "-2.2", "-2.1")), snapped
+    assert "pickup: pin at (23.32, 23.32)" in snapped and any(f"{v}_in, 30_in" in snapped for v in ("-2", "-1.9", "-2.2", "-2.1")), snapped
     assert "no single field element" in snapped, "the open at no goal is kept as recorded"
     # more readings: a second run 2 in to the right is averaged, one with different claw events is skipped
     shifted = Rec([[r[0], r[1] + 2, r[2], r[3], r[4], r[5]] for r in rows])
