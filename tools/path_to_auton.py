@@ -369,7 +369,7 @@ GOALS = [("center goal 8.7in", 0, 0), ("neutral goal 5.8in", -A, B), ("neutral g
          ("neutral goal 5.8in", A, -B), ("neutral goal 5.8in", B, -A), ("blue alliance goal 3.25in", A, B),
          ("blue alliance goal 3.25in", B, A), ("red alliance goal 3.25in", -A, -B), ("red alliance goal 3.25in", -B, -A)]
 LEAD_IN = 8.0   # in: the straight last leg into a pickup/score
-PICKUP_DEEPER = 1.5   # in: 12-21 replay was 'super close' to the second pin and needed to go in more
+PICKUP_DEEPER = 4.5   # in: 12-21 run12 reached the planned point exactly on heading and still missed the second pin by ~3 in (1.5 -> 4.5)
 CLAW_REACH = 8.56   # in, robot center to the claw's grip point (the full-robot CAD). --map uses it instead of learning it from the recording: a recording made with the claw off says nothing about it
 REACH_WINDOW, SIDE_WINDOW, MAX_SHIFT = (2, 20), 6, 6   # in: an element counts if it is this far ahead of the robot center, this close to its line, and snapping moves it no more than MAX_SHIFT
 
