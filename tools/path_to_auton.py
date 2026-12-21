@@ -779,6 +779,54 @@ def load_jerry(path):
     return [(p["x"], p["y"]) for p in c], c[0].get("heading", 0)
 
 
+def warp_to_landmarks(R, kps, st):
+    """A recording is pushed by hand, so its odom drifts (the 12-21 recording had its first score 7 in off the goal and its pickup 10 in off the pin, while the replays, which
+    drive smoothly, held the odom to 0.3 in). Every pickup (close) and score (open) is a landmark: the field has a pin or goal there, the claw reaches CLAW_REACH ahead of the
+    robot center, so the robot center HAS to be at that element minus the reach along its heading. Each such key point is moved onto its element, key points in between get
+    a shift blended from their neighbours, and the rows between are bent by the same amount (the same bending warp_to_jerry does). Headings are kept."""
+    d = {0: (0.0, 0.0)}
+    notes = []
+    for k, K in enumerate(kps):
+        if k == 0:
+            continue
+        kinds = [e[1] for e in sorted(K["events"]) if e[1] in ("close", "open")]
+        if not kinds:
+            continue
+        x, y, t = kp_pose(R, K)
+        f = to_field(st, x, y, t)
+        h = math.radians(f[2])
+        tip = (f[0] + CLAW_REACH * math.sin(h), f[1] + CLAW_REACH * math.cos(h))
+        pool = [(p[0], p[1], f"pin at ({p[0]:g}, {p[1]:g})") for p in PINS] if kinds[-1] == "close" else [(gx, gy, n) for n, gx, gy in GOALS]
+        dist, ex, ey, name = min((math.hypot(ex - tip[0], ey - tip[1]), ex, ey, n) for ex, ey, n in pool)
+        if dist > 14:
+            notes.append(f"kp{k}: no pin/goal within 14 in of the claw tip ({name}, {dist:.0f} in), left as recorded")
+            continue
+        cx, cy = ex - CLAW_REACH * math.sin(h), ey - CLAW_REACH * math.cos(h)
+        tx, ty = from_field(st, cx, cy)
+        d[k] = (tx - x, ty - y)
+        notes.append(f"kp{k}: {name}, moved {math.hypot(*d[k]):.1f} in")
+    if len(d) < 2:
+        return "no landmarks"
+    ks = sorted(d)
+    for k in range(len(kps)):   # key points without a landmark: blended between the landmarks around them, in key point order
+        if k in d:
+            continue
+        lo = max((j for j in ks if j < k), default=0)
+        hi = min((j for j in ks if j > k), default=None)
+        d[k] = d[lo] if hi is None else tuple(d[lo][i] + (k - lo) / (hi - lo) * (d[hi][i] - d[lo][i]) for i in (0, 1))
+    for i in range(R.n):
+        k = next((j for j in range(len(kps)) if i <= kps[j]["b"]), len(kps) - 1)
+        if i >= kps[k]["a"] or k == 0:
+            f = d[k]
+        else:
+            b0 = kps[k - 1]["b"]
+            w = (i - b0) / max(1, kps[k]["a"] - b0)
+            f = (d[k - 1][0] + w * (d[k][0] - d[k - 1][0]), d[k - 1][1] + w * (d[k][1] - d[k - 1][1]))
+        R.x[i] += f[0]
+        R.y[i] += f[1]
+    return "landmarks: " + "; ".join(notes)
+
+
 def warp_to_jerry(R, kps, st):
     """The drawn path is the truth for where the robot center goes on the field (the recording only knows where the odom thought it was). Every key
     point after the start is moved onto its drawn point, and the rows between are bent by the same amount, so the path stays smooth. Headings are kept."""
@@ -1027,6 +1075,12 @@ def dogleg_skips(kps, poses):
 def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=True):
     """targets: a dict that gets filled with where every key point was sent (for compare()). tight: the code asks for tighter stops (0.5 in)."""
     kps = keypoints(R)
+    for flag, kind in (("--pickup", "close"), ("--score", "open")):   # you say which key points are pickups / scores (when the claw events can't tell: it was closed early, or there is no claw)
+        for i, w in enumerate(sys.argv):
+            if w == flag and i + 1 < len(sys.argv) and sys.argv[i + 1].isdigit() and int(sys.argv[i + 1]) < len(kps):
+                K = kps[int(sys.argv[i + 1])]
+                if not any(e[1] == kind for e in K["events"]):
+                    K["events"].append((K["a"], kind))
     for a, b in mark_groups(R):   # DOWN while recording at a stop = "this is a score": the stop becomes a drop (an open) even if the claw isn't on the robot to record one
         if R.dist(a, 0) <= 1.5:
             continue   # the start reading the Brain takes by itself (the robot has not moved yet)
@@ -1048,6 +1102,8 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
             note_start += "; " + note
             if guess: start = guess
     marks = mark_report(R, start) if start and R.sensors and mark_groups(R) else []
+    if start and "--landmarks" in sys.argv:
+        marks.append("// " + warp_to_landmarks(R, kps, start))
     poses, runs_note = merge_runs(R, kps, [(R2, keypoints(R2)) for R2 in extra], sts=sts)
     snaps, notes, summary = plan_snaps(R, kps, start, poses) if start and ("--snap" in sys.argv or MAP_MODE) else ({}, {}, "nothing snapped to the field (off: the claw position is not measured yet; --snap turns it on)")
     summary = f"{runs_note}; {summary}" + "".join("\n" + m for m in marks)
