@@ -368,6 +368,8 @@ PINS = [(-A, C), (A, C), (-B, B), (B, B), (-C, A), (-A, A), (0, A), (A, A), (C, 
 GOALS = [("center goal 8.7in", 0, 0), ("neutral goal 5.8in", -A, B), ("neutral goal 5.8in", -B, A),
          ("neutral goal 5.8in", A, -B), ("neutral goal 5.8in", B, -A), ("blue alliance goal 3.25in", A, B),
          ("blue alliance goal 3.25in", B, A), ("red alliance goal 3.25in", -A, -B), ("red alliance goal 3.25in", -B, -A)]
+LEAD_IN = 8.0   # in: the straight last leg into a pickup/score
+PICKUP_DEEPER = 1.5   # in: 12-21 replay was 'super close' to the second pin and needed to go in more
 CLAW_REACH = 8.56   # in, robot center to the claw's grip point (the full-robot CAD). --map uses it instead of learning it from the recording: a recording made with the claw off says nothing about it
 REACH_WINDOW, SIDE_WINDOW, MAX_SHIFT = (2, 20), 6, 6   # in: an element counts if it is this far ahead of the robot center, this close to its line, and snapping moves it no more than MAX_SHIFT
 
@@ -801,7 +803,8 @@ def warp_to_landmarks(R, kps, st):
         if dist > 14:
             notes.append(f"kp{k}: no pin/goal within 14 in of the claw tip ({name}, {dist:.0f} in), left as recorded")
             continue
-        cx, cy = ex - CLAW_REACH * math.sin(h), ey - CLAW_REACH * math.cos(h)
+        reach = CLAW_REACH - (PICKUP_DEEPER if kinds[-1] == "close" else 0)   # a pickup goes in further than the grip point: the pin has to be inside the claw
+        cx, cy = ex - reach * math.sin(h), ey - reach * math.cos(h)
         tx, ty = from_field(st, cx, cy)
         d[k] = (tx - x, ty - y)
         notes.append(f"kp{k}: {name}, moved {math.hypot(*d[k]):.1f} in")
@@ -990,7 +993,7 @@ FOOT = [(0.0, 3.25, -7.31, -3.0, -7.54, 7.51), (0.0, 3.25, 3.0, 7.31, -7.54, 7.5
 MERGE_IN, MERGE_DEV, MERGE_TURN = 10, 4, 30         # a short reposition (a turn in place and a hop) between two stops is flown as one drive
 
 
-def goal_overlap(st, pose):
+def goal_overlap(st, pose, extra=()):
     """How far (in) the robot's footprint at this odom pose is inside a goal (0 = clear), by its height: separating-axis test of each footprint block against each goal square."""
     f = to_field(st, *pose)
     h = math.radians(f[2])
@@ -998,10 +1001,12 @@ def goal_overlap(st, pose):
     worst = 0.0
     for z0, z1, x0, x1, yb, yf in FOOT:
         A = [(f[0] + a * rx + b * fx, f[1] + a * ry + b * fy) for a, b in ((x0, yb), (x1, yb), (x1, yf), (x0, yf))]
-        for gx, gy, gh in GOALS_CAD:
+        for ob in (*GOALS_CAD, *extra):
+            gx, gy, gh = ob[:3]
+            hf = ob[3] if len(ob) > 3 else GOAL_HALF
             if z0 >= gh:
                 continue   # this part of the robot is above the goal
-            B = [(gx - GOAL_HALF, gy - GOAL_HALF), (gx + GOAL_HALF, gy - GOAL_HALF), (gx + GOAL_HALF, gy + GOAL_HALF), (gx - GOAL_HALF, gy + GOAL_HALF)]
+            B = [(gx - hf, gy - hf), (gx + hf, gy - hf), (gx + hf, gy + hf), (gx - hf, gy + hf)]
             best = 1e9
             for poly in (A, B):
                 for i in range(4):
@@ -1017,9 +1022,27 @@ def goal_overlap(st, pose):
     return worst
 
 
-def sweep_overlap(st, a, b, heading, frac=1.0):
+def sweep_overlap(st, a, b, heading, frac=1.0, extra=()):
     """The most the robot footprint is inside a goal while driving a to b facing `heading` (the last `1 - frac` of the drive is not checked)."""
-    return max(goal_overlap(st, (a[0] + (b[0] - a[0]) * t / 16 * frac, a[1] + (b[1] - a[1]) * t / 16 * frac, heading)) for t in range(17))
+    return max(goal_overlap(st, (a[0] + (b[0] - a[0]) * t / 16 * frac, a[1] + (b[1] - a[1]) * t / 16 * frac, heading), extra) for t in range(17))
+
+
+def shortcut(st, pts, rev, end_in_goal):
+    """Speed: the hand-driven recording wiggles (it swings out to line up, goes round things). The robot takes the straightest line between the points that its outline (CAD) can drive without
+    touching a goal or a single stack, and turns to the exact heading at the stops. Pins near the end of the drive are the thing it is going to, so they don't count there."""
+    f_end = to_field(st, pts[-1][0], pts[-1][1], 0)
+    extra = [(px, py, 9.0, 2.0) for px, py in PINS if math.hypot(px - f_end[0], py - f_end[1]) > 14]
+    out, i = [pts[0]], 0
+    while i < len(pts) - 1:
+        j = len(pts) - 1
+        while j > i + 1:
+            a, b = pts[i], pts[j]
+            if math.hypot(b[0] - a[0], b[1] - a[1]) >= 4 and sweep_overlap(st, a, b, bearing(a, b) + (180 if rev else 0), 0.6 if end_in_goal and j == len(pts) - 1 else 1.0, extra) <= 0.3:
+                break
+            j -= 1
+        out.append(pts[j])
+        i = j
+    return out
 
 
 def clear_pts(st, pts, rev, end_in_goal):
@@ -1171,10 +1194,21 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                               for i in range(a0, a1))
                     rev = dot < 0
                     if start and "--no-clear" not in sys.argv:
-                        npts = clear_pts(start, pts, rev, last and goal_overlap(start, pose) > 0.5)
+                        npts = clear_pts(start, pts if "--no-shortcut" in sys.argv else shortcut(start, pts, rev, last and goal_overlap(start, pose) > 0.5), rev, last and goal_overlap(start, pose) > 0.5)
                         if len(npts) != len(pts):
                             out.append(f"// key point {k}: the straight drive would sweep the robot through a goal (robot CAD outline), so it goes around it")
                         pts = npts
+                    if start and last and (pickup or score) and not rev and "--no-lead" not in sys.argv:
+                        # a pickup/score faces its pin/goal, so the last leg comes in ON that line: the 12-21 replay swung in from the side, ended 17 deg off (the pure-pursuit path never got
+                        # to the end heading) and clipped the goal with its corner. A lead-in point LEAD in back along the heading makes the approach straight.
+                        hh = math.radians(pose[2])
+                        for lead_len in (l for l in (LEAD_IN, 6, 4) if l <= math.hypot(p1[0] - p0[0], p1[1] - p0[1]) - 2):   # not behind where the leg starts
+                            lead = (p1[0] - lead_len * math.sin(hh), p1[1] - lead_len * math.cos(hh))
+                            if goal_overlap(start, (lead[0], lead[1], pose[2])) <= 0.3:
+                                keep = [q for q in pts[:-1] if math.hypot(q[0] - p1[0], q[1] - p1[1]) > lead_len + 2]
+                                pts = (keep if keep else [pts[0]]) + [lead, p1]
+                                break
+                    if "--debug-pts" in sys.argv: print(f"//DBG kp{k} pts {[(round(a,1), round(b,1)) for a, b in pts]}")
                     aim = next((q for q in pts[1:] if math.hypot(q[0] - pts[0][0], q[1] - pts[0][1]) >= 5), pts[-1])   # the way it has to head to start
                     go = bearing(pts[0], aim) + (180 if rev else 0)
                     if si == 0 and start_turn:   # it turns to face where it is going, not to the heading the hand-driven recording happened to have (a robot can't slide sideways)

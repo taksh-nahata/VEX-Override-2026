@@ -426,7 +426,7 @@ void sixth_auton() {
 // 1 run(s) averaged; nothing snapped to the field (off: the claw position is not measured yet; --snap turns it on)
 // mark 1 at 28.6 s: odom says field (49.3, 20.3), the walls say (46.4, 20.3): odom off by -2.9, +0.0 in (right used)
 // mark 2 at 78.8 s: odom says field (41.3, 30.6), the wall sensors had no usable reading there (nothing within 20 in)
-// landmarks: kp1: blue alliance goal 3.25in, moved 6.6 in; kp2: no pin/goal within 14 in of the claw tip (pin at (68.63, 23.32), 20 in), left as recorded; kp5: pin at (23.32, 23.32), moved 10.1 in; kp7: blue alliance goal 3.25in, moved 7.8 in
+// landmarks: kp1: blue alliance goal 3.25in, moved 6.6 in; kp2: no pin/goal within 14 in of the claw tip (pin at (68.63, 23.32), 20 in), left as recorded; kp5: pin at (23.32, 23.32), moved 9.2 in; kp7: blue alliance goal 3.25in, moved 7.8 in
 // start measured with the wall sensors: 0.1 in and -0.0 deg from the one you gave (readings agree within 0.03 in)
 // register it in auton_options (main.cpp):  {"seventh_auton", seventh_auton, toggles::BLUE, {62.2, 10.3, 270.0}},   // the wall sensors line the robot up with this
 void seventh_auton() {
@@ -437,17 +437,15 @@ void seventh_auton() {
   claw::keep_closing();
   // key point 1: the straight drive would sweep the robot through a goal (robot CAD outline), so it goes around it
   auton::lift_when(0, 0, 8.1);   // the lift was already going up when it left the stop
-  chassis.pid_odom_set({{{-4.4_in, 10.4_in}, ez::fwd, 100},
-                        {{-9.9_in, 17.9_in}, ez::fwd, 100},
-                        {{1.8_in, 15.5_in}, ez::fwd, 100},
-                        {{4.5_in, 16_in, 93_deg}, ez::fwd, 90}}, true);
+  chassis.pid_odom_set({{{-8.2_in, 19.4_in}, ez::fwd, 100},
+                        {{4.5_in, 16_in}, ez::fwd, 90}}, true);
   chassis.pid_wait();
   align::fix();   // a wall is in sensor range here: moves the odom toward what the sensors read (Kalman gain, align.cpp)
   lift::move_to(4.1, 800, 1.5);
   claw::open();
   claw::close();  // pulls in while it drives to the pickup
-  chassis.pid_odom_set({{{-1.4_in, 15.5_in}, ez::rev, 90},
-                        {{-7.4_in, 15.1_in}, ez::rev, 45}}, true);
+  chassis.pid_odom_set({{{-1.1_in, 15.7_in}, ez::rev, 90},
+                        {{-7.1_in, 15.4_in}, ez::rev, 45}}, true);
   chassis.pid_wait();
   align::fix();   // a wall is in sensor range here: moves the odom toward what the sensors read (Kalman gain, align.cpp)
   claw::grab(50);  // waits until it has it
@@ -455,18 +453,19 @@ void seventh_auton() {
   lift::move_to(2.1, 800, 1.5);
   chassis.pid_turn_set(45_deg, 100);
   chassis.pid_wait();
-  chassis.pid_odom_set({{5.6_in, 29.8_in}, ez::fwd, 100}, true);
+  chassis.pid_odom_set({{6.3_in, 30.7_in}, ez::fwd, 100}, true);
   chassis.pid_wait();
-  auton::lift_when(5.6, 29.8, 9);   // the lift was already going up when it left the stop
+  auton::lift_when(6.3, 30.7, 9);   // the lift was already going up when it left the stop
   claw::close();  // pulls in while it drives to the pickup
-  chassis.pid_odom_set({{7.4_in, 32.4_in, 41_deg}, ez::fwd, 45}, true);
+  chassis.pid_odom_set({{8.4_in, 33.6_in, 41_deg}, ez::fwd, 45}, true);
   chassis.pid_wait();
   claw::grab(50);  // waits until it has it
   claw::keep_closing();
   chassis.pid_turn_set(66_deg, 100);
   chassis.pid_wait();
-  auton::lift_when(12.5, 30.1, 16.3);   // the lift started moving at this spot in the recording
-  chassis.pid_odom_set({{13.2_in, 24.2_in, -178_deg}, ez::fwd, 90}, true);
+  auton::lift_when(12.8, 30.5, 16.3);   // the lift started moving at this spot in the recording
+  chassis.pid_odom_set({{{13.5_in, 32.2_in}, ez::fwd, 90},
+                        {{13.2_in, 24.2_in}, ez::fwd, 90}}, true);
   chassis.pid_wait();
   lift::move_to(6, 800, 1.5);
   claw::open();
