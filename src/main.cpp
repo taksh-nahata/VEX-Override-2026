@@ -26,6 +26,7 @@ AutonOption auton_options[] = {
     {"Recorded left", recorded_left, toggles::BLUE},
     {"Recorded right", recorded_right, toggles::BLUE},
     {"Fourth auton", fourth_auton, toggles::BLUE, {62.2, 8.3, 270.0}},
+    {"Fifth auton", fifth_auton, toggles::BLUE, {62.1, 10.9, 270.0}},
     {"Test drive 48", test_drive_48, toggles::BLUE},
     {"Test odom 48", test_odom_48, toggles::BLUE},
 };

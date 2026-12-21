@@ -316,3 +316,51 @@ void fourth_auton() {
   chassis.pid_wait();
   lift::move_to(2.7, 800, 1.5);
 }
+
+// made by tools/path_to_auton.py from a 33.8 s recording, 7 key points. check every number on the robot
+// 1 run(s) averaged; nothing snapped to the field (off: the claw position is not measured yet; --snap turns it on)
+// mark 1 at 13.3 s: odom says field (52.5, 19.6), the walls say (50.1, 19.6): odom off by -2.4, +0.0 in (right used)
+// mark 2 at 28.0 s: odom says field (45.1, 25.7), the wall sensors had no usable reading there (nothing within 20 in)
+// start measured with the wall sensors: 2.6 in and -0.0 deg from the one you gave (readings agree within 0.00 in)
+// register it in auton_options (main.cpp):  {"fifth_auton", fifth_auton, toggles::BLUE, {62.1, 10.9, 270.0}},   // the wall sensors line the robot up with this
+void fifth_auton() {
+  align::start();  // starting pose: shifts the odom by what the wall sensors measure off the start in the list, or 0, 0, 0 without them
+  auton::tight_stops(true);  // odom moves quit within 0.25 in (small exit) / 0.75 in (big exit) instead of 1 / 3 in
+  auton::flip_toggles();   // you spun the toggle here: flips it to the auton's color
+  claw::grab(50);  // waits until it has it
+  claw::keep_closing();
+  // key point 1: the robot's footprint is 4.3 in inside a goal here (field CAD): it will touch the goal and stop short of this point
+  chassis.pid_odom_set({{5.3_in, 17.2_in}, ez::fwd, 90}, true);
+  chassis.pid_wait();   // it changes direction here: a full stop
+  chassis.pid_odom_set({{3.1_in, 8.3_in}, ez::rev, 80}, true);
+  chassis.pid_wait();   // it changes direction here: a full stop
+  chassis.pid_turn_set(76_deg, 100);   // it starts this drive 63 deg off its heading: turns first
+  chassis.pid_wait();
+  chassis.pid_odom_set({{9_in, 9.7_in, 71_deg}, ez::fwd, 80}, true);
+  auton::lift_after(4, 10.4);   // raises once it is cruising
+  chassis.pid_wait();
+  align::fix();   // a wall is in sensor range here: moves the odom toward what the sensors read (Kalman gain, align.cpp)
+  lift::move_to(4.3, 800, 1.5);
+  claw::open();
+  chassis.pid_odom_set({{-1.7_in, 5.8_in, 21_deg}, ez::rev, 90}, true);
+  chassis.pid_wait_quick_chain();
+  claw::close();  // pulls in while it drives to the pickup
+  chassis.pid_odom_set({{{10.3_in, 27.8_in}, ez::fwd, 110},
+                        {{14.7_in, 32_in}, ez::fwd, 45}}, true);
+  lift::go_async(2.1);   // starts the lift, the drive doesn't wait for it
+  chassis.pid_wait();
+  claw::grab(50);  // waits until it has it
+  claw::keep_closing();
+  // key point 4 (13.7, 24.4) is a turn and a hop on the way: the drive turns toward the next stop and goes straight there
+  // key point 5: the robot's footprint is 3.6 in inside a goal here (field CAD): it will touch the goal and stop short of this point
+  chassis.pid_turn_set({14.8_in, 17_in}, ez::fwd, 100);
+  chassis.pid_wait();
+  chassis.pid_odom_set({{14.8_in, 17_in, 173_deg}, ez::fwd, 90}, true);
+  auton::lift_after(4, 12.8);   // raises once it is cruising
+  chassis.pid_wait();
+  lift::move_to(5.9, 800, 1.5);
+  claw::open();
+  chassis.pid_drive_set(-12.7_in, 90);   // backs out by what you pushed, from wherever it really stopped (it was against a goal), not to a spot
+  chassis.pid_wait();
+  lift::move_to(2.1, 800, 1.5);
+}
