@@ -810,6 +810,8 @@ def warp_to_landmarks(R, kps, st, walls=None):
         if k == 0:
             continue
         kinds = [e[1] for e in sorted(K["events"]) if e[1] in ("close", "open")]
+        if "--walls-only" in sys.argv:   # 12-22 run23: snapping to the CAD pins/goals moved the points 3-8 in off where it was recorded (the field is tilted, the CAD is not): keep the recording, fix only what the walls measured
+            kinds = []
         if not kinds:
             if walls and k in walls:   # nothing to snap to, but the walls measured the drift here
                 x, y, t = kp_pose(R, K)
