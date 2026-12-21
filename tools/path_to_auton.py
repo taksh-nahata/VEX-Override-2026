@@ -1113,6 +1113,9 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
         if R.dist(a, 0) <= 1.5:
             continue   # the start reading the Brain takes by itself (the robot has not moved yet)
         cands = [(math.hypot(R.x[a] - kp_pose(R, K)[0], R.y[a] - kp_pose(R, K)[1]), k) for k, K in enumerate(kps) if k > 0 and K["still"]]
+        flagged = {int(sys.argv[i + 1]) for i, w in enumerate(sys.argv[:-1]) if w == "--pickup" and sys.argv[i + 1].isdigit()}   # a DOWN mark at a stop you named a pickup is the pickup mark, not a score
+        if cands and min(cands)[1] in flagged:
+            continue
         if cands and min(cands)[0] < 3 and not any(e[1] == "open" for e in kps[min(cands)[1]]["events"]):
             kps[min(cands)[1]]["events"].append((a, "open"))
     if JERRY and start:

@@ -14,5 +14,6 @@ void fourth_auton();   // generated from run2.csv (recording 39158, claw and lif
 void fifth_auton();   // generated from run3.csv (recording 26228, claw and lift on)
 void sixth_auton();   // generated from run3.csv (recording 5798, claw and lift on)
 void seventh_auton();   // generated from run6.csv (recording 25421, claw and lift on)
+void eighth_auton();   // generated from run15.csv (recording 'redo' of the same route, 12-21)
 void test_drive_48();   // 48 in accuracy test, tuned drive PID
 void test_odom_48();    // 48 in accuracy test, odom move with tight stops
