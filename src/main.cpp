@@ -29,6 +29,7 @@ AutonOption auton_options[] = {
     {"Fifth auton", fifth_auton, toggles::BLUE, {62.1, 10.9, 270.0}},
     {"Sixth auton", sixth_auton, toggles::BLUE, {62.3, 10.3, 270.0}},
     {"Seventh auton", seventh_auton, toggles::BLUE, {62.2, 10.3, 270.0}},
+    {"Seventh NO SENSORS", seventh_noalign, toggles::BLUE, {62.2, 10.3, 270.0}},
     {"Test drive 48", test_drive_48, toggles::BLUE},
     {"Test odom 48", test_odom_48, toggles::BLUE},
 };

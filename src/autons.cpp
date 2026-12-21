@@ -454,7 +454,59 @@ void seventh_auton() {
   // key point 3: the robot's footprint is 1.7 in inside a goal here (field CAD): it will touch the goal and stop short of this point
   chassis.pid_turn_set(52_deg, 100);
   chassis.pid_wait();
-  chassis.pid_odom_set({{14.6_in, 29.2_in}, ez::fwd, 100}, true);
+  // key point 4: the straight drive would sweep the robot through a goal (robot CAD outline), so it goes around it
+  chassis.pid_turn_set(14_deg, 100);   // it starts this drive 28 deg off its heading: turns first
+  chassis.pid_wait();
+  chassis.pid_odom_set({{{4.2_in, 24.8_in}, ez::fwd, 100},
+                        {{14.6_in, 29.2_in, 38_deg}, ez::fwd, 100}}, true);
+  chassis.pid_wait();
+  auton::lift_when(14.6, 29.2, 9);   // the lift was already going up when it left the stop
+  chassis.pid_odom_set({{17.6_in, 32.7_in}, ez::fwd, 80}, true);
+  chassis.pid_wait();
+  chassis.pid_turn_set(72_deg, 100);
+  chassis.pid_wait();
+  // key point 7: the robot's footprint is 3.0 in inside a goal here (field CAD): it will touch the goal and stop short of this point
+  auton::lift_when(20.5, 28, 16.3);   // the lift started moving at this spot in the recording
+  chassis.pid_odom_set({{20.3_in, 20.9_in}, ez::fwd, 90}, true);
+  chassis.pid_wait();
+  lift::move_to(6, 800, 1.5);
+  claw::open();
+}
+
+// made by tools/path_to_auton.py from a 81.0 s recording, 8 key points. check every number on the robot
+// 1 run(s) averaged; nothing snapped to the field (off: the claw position is not measured yet; --snap turns it on)
+// mark 1 at 28.6 s: odom says field (49.3, 20.3), the walls say (46.4, 20.3): odom off by -2.9, +0.0 in (right used)
+// mark 2 at 78.8 s: odom says field (41.3, 30.6), the wall sensors had no usable reading there (nothing within 20 in)
+// start measured with the wall sensors: 0.1 in and -0.0 deg from the one you gave (readings agree within 0.03 in)
+// register it in auton_options (main.cpp):  {"seventh_noalign", seventh_noalign, toggles::BLUE, {62.2, 10.3, 270.0}},   // the wall sensors line the robot up with this
+void seventh_noalign() {
+  auton::tight_stops(true);  // odom moves quit within 0.25 in (small exit) / 0.75 in (big exit) instead of 1 / 3 in
+  auton::flip_toggles();   // you spun the toggle here: flips it to the auton's color
+  claw::grab(50);  // waits until it has it
+  claw::keep_closing();
+  // key point 1: the robot's footprint is 3.1 in inside a goal here (field CAD): it will touch the goal and stop short of this point
+  auton::lift_when(0, 0, 8.1);   // the lift was already going up when it left the stop
+  chassis.pid_odom_set({{{-3.4_in, 12.7_in}, ez::fwd, 100},
+                        {{2.8_in, 18.1_in}, ez::fwd, 100},
+                        {{10.3_in, 12.9_in, 93_deg}, ez::fwd, 90}}, true);
+  chassis.pid_wait();
+  lift::move_to(4.1, 800, 1.5);
+  claw::open();
+  claw::close();  // pulls in while it drives to the pickup
+  chassis.pid_odom_set({{{5.5_in, 12.8_in}, ez::rev, 90},
+                        {{-0.5_in, 12.8_in}, ez::rev, 45}}, true);
+  chassis.pid_wait();
+  claw::grab(50);  // waits until it has it
+  claw::keep_closing();
+  lift::move_to(2.1, 800, 1.5);
+  // key point 3: the robot's footprint is 1.7 in inside a goal here (field CAD): it will touch the goal and stop short of this point
+  chassis.pid_turn_set(52_deg, 100);
+  chassis.pid_wait();
+  // key point 4: the straight drive would sweep the robot through a goal (robot CAD outline), so it goes around it
+  chassis.pid_turn_set(14_deg, 100);   // it starts this drive 28 deg off its heading: turns first
+  chassis.pid_wait();
+  chassis.pid_odom_set({{{4.2_in, 24.8_in}, ez::fwd, 100},
+                        {{14.6_in, 29.2_in, 38_deg}, ez::fwd, 100}}, true);
   chassis.pid_wait();
   auton::lift_when(14.6, 29.2, 9);   // the lift was already going up when it left the stop
   chassis.pid_odom_set({{17.6_in, 32.7_in}, ez::fwd, 80}, true);

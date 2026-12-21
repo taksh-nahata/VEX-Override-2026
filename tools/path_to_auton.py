@@ -969,6 +969,42 @@ def goal_overlap(st, pose):
     return worst
 
 
+def sweep_overlap(st, a, b, heading, frac=1.0):
+    """The most the robot footprint is inside a goal while driving a to b facing `heading` (the last `1 - frac` of the drive is not checked)."""
+    return max(goal_overlap(st, (a[0] + (b[0] - a[0]) * t / 16 * frac, a[1] + (b[1] - a[1]) * t / 16 * frac, heading)) for t in range(17))
+
+
+def clear_pts(st, pts, rev, end_in_goal):
+    """Drive points the robot can really take: a leg whose swept footprint (CAD outline) clips a goal gets one detour point, the smallest sideways push that clears it.
+    The recording was driven by hand and often clipped a goal (it gets pushed); the robot gets pinned on it instead (the 12-21 replay stopped 16 in short)."""
+    out = [pts[0]]
+    for i in range(1, len(pts)):
+        a, b = out[-1], pts[i]
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        frac = 0.6 if end_in_goal and i == len(pts) - 1 else 1.0   # a scoring stop is meant to end at the goal
+        h = lambda p, q: bearing(p, q) + (180 if rev else 0)
+        if L < 4 or sweep_overlap(st, a, b, h(a, b), frac) <= 0.3:
+            out.append(b)
+            continue
+        ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+        best = None
+        for d in range(2, 15):
+            for sg in (1, -1):
+                q = ((a[0] + b[0]) / 2 - sg * d * uy, (a[1] + b[1]) / 2 + sg * d * ux)
+                f = to_field(st, q[0], q[1], 0)
+                if abs(f[0]) > 62 or abs(f[1]) > 62:
+                    continue
+                if max(sweep_overlap(st, a, q, h(a, q)), sweep_overlap(st, q, b, h(q, b), frac)) <= 0.3:
+                    best = q
+                    break
+            if best:
+                break
+        if best:
+            out.append(best)
+        out.append(b)
+    return out
+
+
 def dogleg_skips(kps, poses):
     """Key points to fly through instead of stopping at: a still point with no claw/lift/toggle action, reached by a short hop after a turn in place, that lies between the stops
     around it (not past either). 'turns first, then goes directly to the goal point' instead of turn, short drive, turn, drive."""
@@ -1078,10 +1114,15 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                     dot = sum((R.x[i + 1] - R.x[i]) * math.sin(math.radians(R.th[i])) + (R.y[i + 1] - R.y[i]) * math.cos(math.radians(R.th[i]))
                               for i in range(a0, a1))
                     rev = dot < 0
-                    if si == 0 and start_turn:
-                        start_turn_cmd = ((bearing(pts[0], pts[1]) + (180 if rev else 0)) if k in direct else R.th[s], pts[1], rev)   # a merged drive turns toward where it is going
+                    if start and "--no-clear" not in sys.argv:
+                        npts = clear_pts(start, pts, rev, last and goal_overlap(start, pose) > 0.5)
+                        if len(npts) != len(pts):
+                            out.append(f"// key point {k}: the straight drive would sweep the robot through a goal (robot CAD outline), so it goes around it")
+                        pts = npts
                     aim = next((q for q in pts[1:] if math.hypot(q[0] - pts[0][0], q[1] - pts[0][1]) >= 5), pts[-1])   # the way it has to head to start
                     go = bearing(pts[0], aim) + (180 if rev else 0)
+                    if si == 0 and start_turn:   # it turns to face where it is going, not to the heading the hand-driven recording happened to have (a robot can't slide sideways)
+                        start_turn_cmd = (go, pts[1], rev)
                     if (si > 0 or not start_turn) and abs(wrap(go - cur_h)) > TURN_FIX:
                         cmds += [f"chassis.pid_turn_set({num(wrap(go), 1)}_deg, {TURN_SPEED});   // it starts this drive {abs(wrap(go - cur_h)):.0f} deg off its heading: turns first", TURN_WAIT]
                     # the end: a heading that differs from the travel direction is a boomerang end. a pickup or score must face its target, so the bar is lower
@@ -1508,6 +1549,8 @@ if __name__ == "__main__":
     targets = {}
     MAP_MODE = "--map" in argv
     code = convert(runs[-1], names[0] if names else "recorded_auton", speed, start, runs[:-1], targets, "--loose" not in argv)
+    if "--no-align" in argv:   # A/B test: the same auton with no wall-sensor start or fixes, only the odom
+        code = "\n".join(l for l in code.split("\n") if not l.strip().startswith(("align::start", "align::fix")))
     print(code)
     if replays:
         print("\n".join(compare(targets, replays[-1])))
