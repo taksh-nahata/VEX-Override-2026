@@ -107,5 +107,6 @@ void wait_for_grab(int timeout_ms) {
 toggles::Color alliance = toggles::BLUE;
 
 void flip_toggles(int timeout_ms) { toggles::go_to(alliance, timeout_ms); }
+void flip_toggles_async(int timeout_ms) { pros::Task([=] { toggles::go_to(alliance, timeout_ms); }); }   // the flip runs while the robot drives off (it held the start up 0.45 s)
 
 }  // namespace auton

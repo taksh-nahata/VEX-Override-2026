@@ -44,6 +44,7 @@ void tight_stops(bool on);   // true: odom moves quit within 0.5 in (small exit)
 void wait_for_grab(int timeout_ms = 4000);   // while a move is running: waits until the claw has something, then stops the drive
 
 extern toggles::Color alliance;           // set from the selected auton before it runs
+void flip_toggles_async(int timeout_ms = 3000);  // same, in the background
 void flip_toggles(int timeout_ms = 3000);  // toggles::go_to(alliance)
 
 }  // namespace auton
