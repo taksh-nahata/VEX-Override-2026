@@ -734,12 +734,12 @@ void eleventh_auton() {
   claw::grab(450);
   claw::keep_closing();
   // second score: turn at the goal and drive in, one move
-  chassis.pid_turn_set({-17.94_in, 23.78_in}, ez::fwd, 100);
+  chassis.pid_turn_set({-18.52_in, 20.84_in}, ez::fwd, 100);
   lift::go_async(18.4);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(-17.94, 23.78, 6.1, 5);
+  auton::lift_when(-18.52, 20.84, 6.1, 5);
   chassis.pid_odom_set({{{-16.4_in, 31.6_in}, ez::fwd, 100},
-                        {{-17.94_in, 23.78_in}, ez::fwd, 70}}, true);
+                        {{-18.52_in, 20.84_in}, ez::fwd, 70}}, true);   // run27: stopped ~3 in short of the goal, so this is 3 in further in
   chassis.pid_wait();
   lift::move_to(6.1, 800, 1.5);
   claw::open();
@@ -760,9 +760,9 @@ void eleventh_auton() {
   // does not depend on where the pickup ended (run25: it stopped 6 in early and the drop was 26 deg off), and there is no stop at the lead point (run27: 0.7 s)
   chassis.pid_turn_set({-35.1_in, 14.1_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(-27.12, 14.0, 9.6, 5);
+  auton::lift_when(-24.12, 13.96, 9.6, 5);
   chassis.pid_odom_set({{{-35.1_in, 14.1_in}, ez::fwd, 100},
-                        {{-27.12_in, 14.0_in}, ez::fwd, 80}}, true);
+                        {{-24.12_in, 13.96_in}, ez::fwd, 80}}, true);   // 3 in further in (run27)
   chassis.pid_wait();
   lift::move_to(9.6, 800, 1.5);
   claw::open();
