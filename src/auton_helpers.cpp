@@ -68,6 +68,10 @@ void tight_stops(bool on) {   // the false values are the same as default_consta
   else chassis.pid_odom_drive_exit_condition_set(30_ms, 1_in, 100_ms, 3_in, 500_ms, 750_ms);
 }
 
+void fast_stops() {
+  chassis.pid_odom_drive_exit_condition_set(30_ms, 0.25_in, 100_ms, 0.75_in, 250_ms, 400_ms);
+}
+
 void lift_after(double travel_in, double height) {
   double x0 = chassis.odom_x_get(), y0 = chassis.odom_y_get();
   std::uint32_t t0 = pros::millis();

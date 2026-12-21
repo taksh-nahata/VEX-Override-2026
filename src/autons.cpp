@@ -705,6 +705,7 @@ void tenth_auton() {
 void eleventh_auton() {
   align::start();
   auton::tight_stops(true);
+  auton::fast_stops();
   chassis.pid_turn_chain_constant_set(3_deg);
   toggles::go_to(toggles::RED);   // waits until the toggles are the right color
   claw::grab(50);
@@ -755,14 +756,13 @@ void eleventh_auton() {
   claw::grab(450);
   claw::keep_closing();
   lift::go_async(19.6);
-  // third score: to a lead point on the goal's line first, stop, then face the goal and drive in (run25: the pickup stopped 6 in early, and aiming at the goal from there
-  // left it 26 deg off the recorded heading, so the drop missed)
-  chassis.pid_odom_set({{-35.1_in, 14.1_in}, ez::fwd, 100}, true);
-  chassis.pid_wait();
-  chassis.pid_turn_set({-27.12_in, 14.0_in}, ez::fwd, 100);
+  // third score: turn to a lead point on the goal's line, then one move through it into the goal. the last stretch always runs along the goal's line, so the angle
+  // does not depend on where the pickup ended (run25: it stopped 6 in early and the drop was 26 deg off), and there is no stop at the lead point (run27: 0.7 s)
+  chassis.pid_turn_set({-35.1_in, 14.1_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
   auton::lift_when(-27.12, 14.0, 9.6, 5);
-  chassis.pid_odom_set({{-27.12_in, 14.0_in}, ez::fwd, 80}, true);
+  chassis.pid_odom_set({{{-35.1_in, 14.1_in}, ez::fwd, 100},
+                        {{-27.12_in, 14.0_in}, ez::fwd, 80}}, true);
   chassis.pid_wait();
   lift::move_to(9.6, 800, 1.5);
   claw::open();

@@ -37,6 +37,7 @@ void settle(int max_ms = 800);   // after a move: waits until the robot has real
 // call right after starting a drive: waits until it has gone travel_in inches (past its speed-up), then starts the lift going (doesn't wait for it).
 // the lift's kick shoves the robot, so it is better done while the robot is cruising than while it speeds up or stops
 void lift_after(double travel_in, double height);
+void fast_stops();   // tight_stops(true), but a blocked robot (pushing on a pin or a goal) counts as arrived after 250 ms instead of 500: run27 lost ~0.5 s at every pin and goal
 void lift_when_cancel();
 void claw_close_when(double x_in, double y_in);   // like lift_when, for the claw: closes it when the robot passes this spot (the last few inches of a pickup)
 void lift_when(double x_in, double y_in, double height, double radius_in = 2.0);   // radius: how close counts as passed. 2 in only fires if the robot goes through the spot; a score's lowering uses the goal point and ~5 in, so a robot that stops short (run25: 2.5 in off, never fired) still lowers   // starts the lift once the robot passes this spot (odom, inches); goes in a background task, so the drive isn't held up. ends with the auton
