@@ -437,8 +437,11 @@ void seventh_auton() {
   claw::keep_closing();
   // key point 1: the straight drive would sweep the robot through a goal (robot CAD outline), so it goes around it
   auton::lift_when(0, 0, 8.1);   // the lift was already going up when it left the stop
-  chassis.pid_odom_set({{{-8.2_in, 19.4_in}, ez::fwd, 100},
-                        {{4.5_in, 16_in}, ez::fwd, 90}}, true);
+  chassis.pid_odom_set({{-3.5_in, 16.3_in}, ez::fwd, 90}, true);
+  chassis.pid_wait();   // lined up on the pin/goal: a full stop at the lead point
+  chassis.pid_turn_set(93_deg, 100);   // exact heading at the pin/goal
+  chassis.pid_wait();
+  chassis.pid_drive_set(8_in, 80);   // straight in, heading held, onto the pin/goal
   chassis.pid_wait();
   align::fix();   // a wall is in sensor range here: moves the odom toward what the sensors read (Kalman gain, align.cpp)
   lift::move_to(4.1, 800, 1.5);
@@ -464,8 +467,11 @@ void seventh_auton() {
   chassis.pid_turn_set(66_deg, 100);
   chassis.pid_wait();
   auton::lift_when(12.8, 30.5, 16.3);   // the lift started moving at this spot in the recording
-  chassis.pid_odom_set({{{13.5_in, 32.2_in}, ez::fwd, 90},
-                        {{13.2_in, 24.2_in}, ez::fwd, 90}}, true);
+  chassis.pid_odom_set({{13.5_in, 32.2_in}, ez::fwd, 80}, true);
+  chassis.pid_wait();   // lined up on the pin/goal: a full stop at the lead point
+  chassis.pid_turn_set(-178_deg, 100);   // exact heading at the pin/goal
+  chassis.pid_wait();
+  chassis.pid_drive_set(8_in, 80);   // straight in, heading held, onto the pin/goal
   chassis.pid_wait();
   lift::move_to(6, 800, 1.5);
   claw::open();

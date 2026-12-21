@@ -1198,6 +1198,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                         if len(npts) != len(pts):
                             out.append(f"// key point {k}: the straight drive would sweep the robot through a goal (robot CAD outline), so it goes around it")
                         pts = npts
+                    lead_used = None
                     if start and last and (pickup or score) and not rev and "--no-lead" not in sys.argv:
                         # a pickup/score faces its pin/goal, so the last leg comes in ON that line: the 12-21 replay swung in from the side, ended 17 deg off (the pure-pursuit path never got
                         # to the end heading) and clipped the goal with its corner. A lead-in point LEAD in back along the heading makes the approach straight.
@@ -1207,6 +1208,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                             if goal_overlap(start, (lead[0], lead[1], pose[2])) <= 0.3:
                                 keep = [q for q in pts[:-1] if math.hypot(q[0] - p1[0], q[1] - p1[1]) > lead_len + 2]
                                 pts = (keep if keep else [pts[0]]) + [lead, p1]
+                                lead_used = lead_len
                                 break
                     if "--debug-pts" in sys.argv: print(f"//DBG kp{k} pts {[(round(a,1), round(b,1)) for a, b in pts]}")
                     aim = next((q for q in pts[1:] if math.hypot(q[0] - pts[0][0], q[1] - pts[0][1]) >= 5), pts[-1])   # the way it has to head to start
@@ -1215,6 +1217,24 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                         start_turn_cmd = (go, pts[1], rev)
                     if (si > 0 or not start_turn) and abs(wrap(go - cur_h)) > TURN_FIX:
                         cmds += [f"chassis.pid_turn_set({num(wrap(go), 1)}_deg, {TURN_SPEED});   // it starts this drive {abs(wrap(go - cur_h)):.0f} deg off its heading: turns first", TURN_WAIT]
+                    if lead_used:
+                        # 12-21 run: a path with a corner at the end is cut by the robot's pure pursuit (it arrived 17-50 deg off and clipped the goal, and the next move started from the wrong place).
+                        # So: drive straight to the lead point, turn to the exact heading (turn PID, it can't be cut), then drive straight in by the lead distance (heading held by the IMU).
+                        ptsA = pts[:-1]
+                        lead = pts[-2]
+                        if len(ptsA) >= 2 and math.hypot(lead[0] - ptsA[0][0], lead[1] - ptsA[0][1]) >= 1.5:
+                            segA = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(ptsA, ptsA[1:]))
+                            fa = min(max_speed, 110 if segA > 30 else 100 if segA > 18 else 90 if segA > 10 else 80)
+                            wA = [f"{{{{{num(q[0])}_in, {num(q[1])}_in}}, ez::fwd, {fa}}}" for q in ptsA[1:]]
+                            cmds.append(("chassis.pid_odom_set({" + (",\n" + " " * 24).join(wA) + "}, true);") if len(wA) > 1 else f"chassis.pid_odom_set({wA[0]}, true);")
+                            cmds.append("chassis.pid_wait();   // lined up on the pin/goal: a full stop at the lead point")
+                            hA = bearing(ptsA[-2], ptsA[-1])
+                        else:
+                            hA = cur_h
+                        if abs(wrap(pose[2] - hA)) > 2:
+                            cmds += [f"chassis.pid_turn_set({num(wrap(pose[2]), 1)}_deg, {TURN_SPEED});   // exact heading at the pin/goal", TURN_WAIT]
+                        p0, pts = lead, [lead, p1]
+                        cur_h = wrap(pose[2])
                     # the end: a heading that differs from the travel direction is a boomerang end. a pickup or score must face its target, so the bar is lower
                     back = next((p for p in reversed(pts[:-1]) if math.hypot(pts[-1][0] - p[0], pts[-1][1] - p[1]) >= 5), pts[0])
                     facing = bearing(back, pts[-1]) + (180 if rev else 0)
@@ -1241,7 +1261,9 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                     def wp(w):
                         h = f", {num(w[2], 1)}_deg" if w[2] is not None else ""
                         return f"{{{{{num(w[0])}_in, {num(w[1])}_in{h}}}, {dr}, {w[3]}}}"
-                    if len(wps) == 1 and rev and last and wps[0][2] is None and blocked_prev and seg_len >= 3:
+                    if lead_used:
+                        cmds.append(f"chassis.pid_drive_set({num(lead_used)}_in, {end_speed});   // straight in, heading held, onto the pin/goal")
+                    elif len(wps) == 1 and rev and last and wps[0][2] is None and blocked_prev and seg_len >= 3:
                         ux, uy = (p1[0] - p0[0]) / (seg_len or 1), (p1[1] - p0[1]) / (seg_len or 1)   # the way it travels: backing further along it clears the goal
                         hs = [pose[2]] + ([poses[k + 1][2]] if k + 1 < len(poses) else [])
                         extra_back = 0.0
