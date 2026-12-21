@@ -1474,7 +1474,7 @@ def selftest():
     assert code.count("auton::flip_toggles()") == 1, "one toggle spin = one flip"
     assert __import__("re").search(r"lift_when\([^)]*, 21", code).start() > code.index("claw::keep_closing()"), "the raise rides along with the next drive, after the grab"
     assert "pid_turn_set(90_deg" in code or "pid_turn_set({" in code
-    assert ", 45}" in code, "the pickup is approached slowly"
+    assert f", {SLOW_SPEED}}}" in code, "the pickup is approached slowly"
 
     # backs up, then drives forward in one go: two drives with a full stop between, not one wrong-way drive
     vr, tt = [], 0
