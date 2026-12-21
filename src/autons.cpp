@@ -366,7 +366,7 @@ void fifth_auton() {
 }
 
 void auton_6() {
-  
+
 }
 
 // made by tools/path_to_auton.py from a 34.3 s recording, 6 key points. check every number on the robot
@@ -393,7 +393,6 @@ void sixth_auton() {
   auton::lift_after(4, 10.2);   // raises once it is cruising
   chassis.pid_wait();
   align::fix();   // a wall is in sensor range here: moves the odom toward what the sensors read (Kalman gain, align.cpp)
-  lift::move_to(4.2, 800, 1.5);
   claw::close();  // pulls in while it drives to the pickup
   chassis.pid_odom_set({{{5_in, 8.8_in}, ez::rev, 90},
                         {{-1_in, 8.2_in}, ez::rev, 45}}, true);

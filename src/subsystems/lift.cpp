@@ -20,7 +20,7 @@ constexpr int GRAVITY_HOLD = 15;      // extra push going up
 constexpr double TOLERANCE_IN = 0.4;  // close enough
 constexpr double SEEK_BRAKE = 3.0;    // speed taken off per in/s the lift is already moving toward the height, so momentum doesn't carry it past
 constexpr double IN_PER_DEG = 0.22;   // about how many inches of height one degree of lift travel is (a guess: ~21 in over the 97.7 degrees). it only scales the brake term; measure top height / 97.7 to tighten it
-constexpr bool LIFT_TRACE = true;     // while an auton runs, prints the raw distance sensor every 10 ms: L,ms,distance_mm,lift_deg,seeking,power_asked. the sensor is on top of the lift, so the sway shows in it. capture with pros terminal, set false when done
+constexpr bool LIFT_TRACE = true;     // while an auton runs, prints the raw distance sensor every 10 ms: L,ms,distance_mm,lift_deg,seeking,power_asked,target_in. the sensor is on top of the lift, so the sway shows in it. capture with pros terminal, set false when done
 volatile bool trace_on = false;
 constexpr int SETTLE_MS = 150;       // a preset only counts as arrived once it has stayed within the tolerance this long. if it overshoots, it comes back
 
@@ -218,7 +218,7 @@ void start_seek_task() {
   static pros::Task seek([] {
     while (true) {
       if (LIFT_TRACE && trace_on)   // a repeated mm value means the sensor has not produced a new reading yet
-        std::printf("L,%lu,%d,%.1f,%d,%d\n", static_cast<unsigned long>(pros::millis()), static_cast<int>(claw_distance.get()), position(), homing ? 1 : 0, want);
+        std::printf("L,%lu,%d,%.1f,%d,%d,%.1f\n", static_cast<unsigned long>(pros::millis()), static_cast<int>(claw_distance.get()), position(), homing ? 1 : 0, want, target_in);
       if (async_seek) {
         if (homing) update(0);
         else async_seek = false;   // arrived, or the driver took over
@@ -230,6 +230,7 @@ void start_seek_task() {
 
 void move_to(double inches, int timeout_ms, double near_in) {
   async_seek = false;   // this call does the moving itself
+  timeout_ms = std::max<int>(timeout_ms, std::min(2500, static_cast<int>(600 + 150 * std::fabs(claw_distance_in() - inches))));   // a 10 in travel needs more than the generated 800 ms: a timeout leaves the lift stopped part way
   go_to_height(inches);
   std::uint32_t t0 = pros::millis();
   while (homing && pros::millis() - t0 < (std::uint32_t)timeout_ms &&
