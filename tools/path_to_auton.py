@@ -619,6 +619,23 @@ def mark_report(R, st):
     return out
 
 
+def mark_fixes(R, st, kps, max_in=10.0):
+    """Where a deliberate DOWN mark was taken with a wall in sensor range, the walls say how far the odom had drifted there. Returns {key point: (dx, dy) in the FIELD frame to add}.
+    12-21 run16: the third pickup was 6.3 in off in y and the third score 5.6 in off in x, with nothing on the field the claw could be snapped to."""
+    fixes = {}
+    for a, b in mark_groups(R)[1:]:
+        prior = to_field(st, *R.pose(a, b))
+        r = read_rows(R, a, b)
+        got = solve_pose(R.sensors, r, prior)
+        if got is None or not [i for i in range(len(r)) if 0 < r[i] < MAX_USE]:
+            continue
+        dx, dy = got[0][0] - prior[0], got[0][1] - prior[1]
+        k = next((j for j, K in enumerate(kps) if K["a"] <= a <= K["b"]), None)
+        if k and math.hypot(dx, dy) <= max_in and math.hypot(dx, dy) >= 1.0:
+            fixes[k] = (dx, dy)
+    return fixes
+
+
 A_, B_, C_ = 23.62, 47.24, 68.7   # the EZPATH field grid: pins, stacks and goals sit on it
 ITEMS = [(-A_, C_), (A_, C_), (-B_, B_), (B_, B_), (-C_, A_), (-A_, A_), (0, A_), (A_, A_), (C_, A_), (-A_, 0), (A_, 0), (-C_, -A_), (-A_, -A_), (0, -A_),
          (A_, -A_), (C_, -A_), (-B_, -B_), (B_, -B_), (-A_, -C_), (A_, -C_)]   # what the claw can pick up (pins and stacks)
@@ -782,7 +799,7 @@ def load_jerry(path):
     return [(p["x"], p["y"]) for p in c], c[0].get("heading", 0)
 
 
-def warp_to_landmarks(R, kps, st):
+def warp_to_landmarks(R, kps, st, walls=None):
     """A recording is pushed by hand, so its odom drifts (the 12-21 recording had its first score 7 in off the goal and its pickup 10 in off the pin, while the replays, which
     drive smoothly, held the odom to 0.3 in). Every pickup (close) and score (open) is a landmark: the field has a pin or goal there, the claw reaches CLAW_REACH ahead of the
     robot center, so the robot center HAS to be at that element minus the reach along its heading. Each such key point is moved onto its element, key points in between get
@@ -794,6 +811,12 @@ def warp_to_landmarks(R, kps, st):
             continue
         kinds = [e[1] for e in sorted(K["events"]) if e[1] in ("close", "open")]
         if not kinds:
+            if walls and k in walls:   # nothing to snap to, but the walls measured the drift here
+                x, y, t = kp_pose(R, K)
+                f = to_field(st, x, y, t)
+                tx, ty = from_field(st, f[0] + walls[k][0], f[1] + walls[k][1])
+                d[k] = (tx - x, ty - y)
+                notes.append(f"kp{k}: walls, moved {math.hypot(*d[k]):.1f} in")
             continue
         x, y, t = kp_pose(R, K)
         f = to_field(st, x, y, t)
@@ -802,7 +825,12 @@ def warp_to_landmarks(R, kps, st):
         pool = [(p[0], p[1], f"pin at ({p[0]:g}, {p[1]:g})") for p in PINS] if kinds[-1] == "close" else [(gx, gy, n) for n, gx, gy in GOALS]
         dist, ex, ey, name = min((math.hypot(ex - tip[0], ey - tip[1]), ex, ey, n) for ex, ey, n in pool)
         if dist > 14:
-            notes.append(f"kp{k}: no pin/goal within 14 in of the claw tip ({name}, {dist:.0f} in), left as recorded")
+            if walls and k in walls:
+                tx, ty = from_field(st, f[0] + walls[k][0], f[1] + walls[k][1])
+                d[k] = (tx - x, ty - y)
+                notes.append(f"kp{k}: no pin/goal within 14 in of the claw tip ({name}, {dist:.0f} in): the walls measured the drift, moved {math.hypot(*d[k]):.1f} in")
+            else:
+                notes.append(f"kp{k}: no pin/goal within 14 in of the claw tip ({name}, {dist:.0f} in), left as recorded")
             continue
         reach = CLAW_REACH - (PICKUP_DEEPER if kinds[-1] == "close" else SCORE_DEEPER)   # a pickup goes in further than the grip point: the pin has to be inside the claw
         cx, cy = ex - reach * math.sin(h), ey - reach * math.cos(h)
@@ -991,7 +1019,7 @@ GOALS_CAD = [(23.32, 46.64, 3.25), (-23.32, -46.64, 3.25), (-46.64, -23.32, 3.25
 GOAL_HALF = 2.8
 FOOT = [(0.0, 3.25, -7.31, -3.0, -7.54, 7.51), (0.0, 3.25, 3.0, 7.31, -7.54, 7.51), (0.0, 3.25, -3.0, 3.0, -7.54, 4.0),   # (z0, z1, x0, x1, y_back, y_front) in the robot frame, x right, y forward
         (3.25, 20.0, -8.1, 8.1, -8.05, 7.5), (3.25, 20.0, -3.0, 3.0, -8.05, 8.7)]
-MERGE_IN, MERGE_DEV, MERGE_TURN = 10, 4, 30         # a short reposition (a turn in place and a hop) between two stops is flown as one drive
+MERGE_IN, MERGE_DEV, MERGE_TURN = 14, 4, 30         # a short reposition (a turn in place and a hop) between two stops is flown as one drive
 
 
 def goal_overlap(st, pose, extra=()):
@@ -1083,9 +1111,15 @@ def dogleg_skips(kps, poses):
     around it (not past either). 'turns first, then goes directly to the goal point' instead of turn, short drive, turn, drive."""
     skip = set()
     for k in range(1, len(kps) - 1):
-        if k - 1 in skip or kps[k]["events"] or not kps[k]["still"]:
+        if kps[k]["events"] or not kps[k]["still"]:
             continue
-        p0, p1, p2 = poses[k - 1], poses[k], poses[k + 1]
+        j = k - 1
+        while j in skip and j > 0:   # a run of hops: the stop before them is the one the drive really starts from
+            j -= 1
+        p0, p1, p2 = poses[j], poses[k], poses[k + 1]
+        if math.hypot(p1[0] - p0[0], p1[1] - p0[1]) < 4 and k + 1 < len(kps) and not any(e[1] == "open" for e in kps[k + 1]["events"]):   # a hop of a few inches between two stops is not worth a stop of its own
+            skip.add(k)
+            continue
         vx, vy = p2[0] - p0[0], p2[1] - p0[1]
         L = math.hypot(vx, vy)
         if L < 4:
@@ -1103,6 +1137,9 @@ def dogleg_skips(kps, poses):
 def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=True):
     """targets: a dict that gets filled with where every key point was sent (for compare()). tight: the code asks for tighter stops (0.5 in)."""
     kps = keypoints(R)
+    for i, w in enumerate(sys.argv[:-1]):   # --noevent N: the claw event at key point N was a stray (closed early, away from any pin): the stop is just a stop
+        if w == "--noevent" and sys.argv[i + 1].isdigit() and int(sys.argv[i + 1]) < len(kps) and int(sys.argv[i + 1]) > 0:
+            kps[int(sys.argv[i + 1])]["events"] = []
     for flag, kind in (("--pickup", "close"), ("--score", "open")):   # you say which key points are pickups / scores (when the claw events can't tell: it was closed early, or there is no claw)
         for i, w in enumerate(sys.argv):
             if w == flag and i + 1 < len(sys.argv) and sys.argv[i + 1].isdigit() and int(sys.argv[i + 1]) < len(kps):
@@ -1134,7 +1171,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
             if guess: start = guess
     marks = mark_report(R, start) if start and R.sensors and mark_groups(R) else []
     if start and not extra and "--no-landmarks" not in sys.argv:   # on by default: pickups/scores are moved onto the CAD pins/goals
-        marks.append("// " + warp_to_landmarks(R, kps, start))
+        marks.append("// " + warp_to_landmarks(R, kps, start, mark_fixes(R, start, kps) if R.sensors and mark_groups(R) else None))
     poses, runs_note = merge_runs(R, kps, [(R2, keypoints(R2)) for R2 in extra], sts=sts)
     snaps, notes, summary = plan_snaps(R, kps, start, poses) if start and ("--snap" in sys.argv or MAP_MODE) else ({}, {}, "nothing snapped to the field (off: the claw position is not measured yet; --snap turns it on)")
     summary = f"{runs_note}; {summary}" + "".join("\n" + m for m in marks)
@@ -1279,6 +1316,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                         slow_part = last and slowz and cum > seg_len - SLOW_DIST + 1e-9 and i < len(pts) - 1
                         wps.append((pts[i][0], pts[i][1], None, SLOW_SPEED if slow_part else fast))
                     wps[-1] = (p1[0], p1[1], wrap(pose[2]) if with_heading else None, end_speed)
+                    wps = [w for i, w in enumerate(wps) if i == 0 or (round(w[0], 2), round(w[1], 2)) != (round(wps[i - 1][0], 2), round(wps[i - 1][1], 2))]   # no point twice in a row
                     if len(wps) >= 2 and "--refine" in sys.argv:   # the robot smooths the path and cuts corners: move the waypoints so the real path is the one you pushed
                         wps = refine_waypoints(p0, wps, [(R.x[i], R.y[i]) for i in range(a0, a1 + 1)] + [p1], "rev" if rev else "fwd")
                     dr = "ez::rev" if rev else "ez::fwd"
@@ -1387,6 +1425,15 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
 
     body = "\n".join(l if l.startswith(" ") else "  " + l for l in out)
     head = f"// made by tools/path_to_auton.py from a {R.t[-1]:.1f} s recording, {len(kps)} key points. check every number on the robot\n// {summary}\n"
+    import re as _re
+    ls = body.split("\n")
+    def _lw(l):
+        m = _re.match(r"\s*auton::lift_when\(([-\d.]+), ([-\d.]+), ", l)
+        return (float(m.group(1)), float(m.group(2))) if m else None
+    ls = [l for i, l in enumerate(ls) if not (_lw(l) and i > 0 and _lw(ls[i - 1]) and math.hypot(_lw(l)[0] - _lw(ls[i - 1])[0], _lw(l)[1] - _lw(ls[i - 1])[1]) < 1.0)]   # two lift triggers on one spot fire together: the first line is the later move, keep it
+    # two lift::go_async in a row: only the last one counts, drop the first
+    ls = [l for i, l in enumerate(ls) if not (l.strip().startswith("lift::go_async") and i + 1 < len(ls) and ls[i + 1].strip().startswith("lift::go_async"))]
+    body = "\n".join(ls)
     return f"{head}void {name}() {{\n{body}\n}}\n"
 
 
