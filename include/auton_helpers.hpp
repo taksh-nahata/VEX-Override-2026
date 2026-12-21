@@ -37,6 +37,8 @@ void settle(int max_ms = 800);   // after a move: waits until the robot has real
 // call right after starting a drive: waits until it has gone travel_in inches (past its speed-up), then starts the lift going (doesn't wait for it).
 // the lift's kick shoves the robot, so it is better done while the robot is cruising than while it speeds up or stops
 void lift_after(double travel_in, double height);
+void lift_when_cancel();
+void lift_when(double x_in, double y_in, double height);   // starts the lift once the robot passes this spot (odom, inches); goes in a background task, so the drive isn't held up. ends with the auton
 void tight_stops(bool on);   // true: odom moves quit within 0.5 in (small exit) / 1.5 in (big exit) instead of 1 / 3 in. false = the normal ones (default_constants). run_selected_auton resets it
 void wait_for_grab(int timeout_ms = 4000);   // while a move is running: waits until the claw has something, then stops the drive
 

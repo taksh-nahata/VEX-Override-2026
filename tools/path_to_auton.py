@@ -27,6 +27,7 @@ does not matter.
 """
 import csv
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -1133,7 +1134,10 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                     return f"auton::lift_after({LIFT_AFTER_IN}, {num(h)});   // raises once it is cruising"
                 return f"lift::go_async({num(h)});   // starts the lift, the drive doesn't wait for it"
             if pending is not None:
-                mid.append(lift_line(pending))
+                if drive_cmd:   # it was already going up as it left the stop: starts at the very beginning of the move, not after the last leg of it (mid comes after every leg)
+                    first_move.insert(0, f"auton::lift_when({num(prev_pose[0])}, {num(prev_pose[1])}, {num(pending)});   // the lift was already going up when it left the stop")
+                else:
+                    mid.append(lift_line(pending))
                 commanded, pending = pending, None
             target = R.lift_at(max(0, K["a"] - 5), max(0, K["a"] - 3))   # just before arriving: what the lift did on arrival is a pause action
             if pickup:   # the lift goes to the pickup height first (while it drives there): the lowest point it reaches right after the claw closes
@@ -1143,7 +1147,12 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                     j += 1
                 target = R.lift_at(j, min(R.n - 1, j + 2)) if R.lift[j] < h - LIFT_STEP else h
             if abs(target - commanded) > LIFT_STEP:
-                mid.append(lift_line(target))
+                # the lift starts moving where the recording's lift started moving: a trigger at that spot on the path (the position, not a guess like 'after 4 in')
+                ti = next((i for i in range(m0, m1 + 1) if abs(R.lift[i] - commanded) > LIFT_STEP), None) if prev is not None and drive_cmd else None
+                if ti is not None:
+                    first_move.insert(0, f"auton::lift_when({num(R.x[ti])}, {num(R.y[ti])}, {num(target)});   // the lift started moving at this spot in the recording")
+                else:
+                    mid.append(lift_line(target))
                 commanded = target
 
             if start_turn_cmd:
@@ -1307,7 +1316,7 @@ def selftest():
     assert code.count("pid_odom_set") == 3 and "ez::rev" in code, "should find 2 forward drives and 1 reverse"
     assert "claw::grab(50)" in code and "claw::open()" in code
     assert code.count("auton::flip_toggles()") == 1, "one toggle spin = one flip"
-    assert code.index("lift_after(4, 21") > code.index("claw::keep_closing()"), "the raise rides along with the next drive, after the grab"
+    assert __import__("re").search(r"lift_when\([^)]*, 21", code).start() > code.index("claw::keep_closing()"), "the raise rides along with the next drive, after the grab"
     assert "pid_turn_set(90_deg" in code or "pid_turn_set({" in code
     assert ", 45}" in code, "the pickup is approached slowly"
 
