@@ -12,5 +12,6 @@ void recorded_left();   // made by tools/path_to_auton.py from a recording
 void recorded_right();   // recorded_left mirrored
 void fourth_auton();   // generated from run2.csv (recording 39158, claw and lift on)
 void fifth_auton();   // generated from run3.csv (recording 26228, claw and lift on)
+void sixth_auton();   // generated from run3.csv (recording 5798, claw and lift on)
 void test_drive_48();   // 48 in accuracy test, tuned drive PID
 void test_odom_48();    // 48 in accuracy test, odom move with tight stops
