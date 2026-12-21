@@ -14,7 +14,7 @@ namespace recorder {
 // starting a recording sets the odom pose to 0, 0, 0 like the autons do, so put the robot at the start spot first.
 constexpr int MAX_ROWS = 7200;   // 6 minutes at 20 rows a second, about 170 KB
 constexpr int SAMPLE_MS = 50;
-constexpr int LINE_GAP_MS = 25;  // 25 ms per line keeps a long print whole. the link test (200 rows) passed at 6 ms but a real 1095 row print lost 444 rows at 6 ms (12-12), and 5 ms lost most of a 784 row print earlier
+constexpr int LINE_GAP_MS = 10;  // wired (USB) link: 10 ms per line, ~2.5x faster than the 25 ms the wireless link needed. rows are checksummed and sent twice (forward + reverse), so a few lost rows are recovered; if a print loses many, raise this back to 25
 struct Row { std::uint32_t t; float x, y, th, lift; std::uint8_t claw; short d[ALIGN_N]; };   // d: the wall distance sensors in mm, -1 = nothing
 Row rows[MAX_ROWS];
 volatile bool want = false;          // the button wants a recording
