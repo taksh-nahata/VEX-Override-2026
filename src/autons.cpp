@@ -733,12 +733,12 @@ void eleventh_auton() {
   claw::grab(450);
   claw::keep_closing();
   // second score: turn at the goal and drive in, one move
-  chassis.pid_turn_set({-18.93_in, 23.9_in}, ez::fwd, 100);
+  chassis.pid_turn_set({-16.93_in, 23.9_in}, ez::fwd, 100);
   lift::go_async(18.4);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(-18.8, 26.4, 6.1);
-  chassis.pid_odom_set({{{-18.6_in, 31.9_in}, ez::fwd, 100},
-                        {{-18.93_in, 23.9_in}, ez::fwd, 70}}, true);
+  auton::lift_when(-16.8, 26.4, 6.1);
+  chassis.pid_odom_set({{{-16.6_in, 31.9_in}, ez::fwd, 100},
+                        {{-16.93_in, 23.9_in}, ez::fwd, 70}}, true);   // x was -18.93: 2 in too far in on the robot (run24)
   chassis.pid_wait();
   lift::move_to(6.1, 800, 1.5);
   claw::open();
