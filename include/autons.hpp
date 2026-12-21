@@ -15,6 +15,7 @@ void fifth_auton();   // generated from run3.csv (recording 26228, claw and lift
 void sixth_auton();   // generated from run3.csv (recording 5798, claw and lift on)
 void seventh_auton();   // generated from run6.csv (recording 25421, claw and lift on)
 void eighth_auton();   // generated from run15.csv (recording 'redo' of the same route, 12-21)
+void eleventh_auton();   // generated from run21.csv: two scores and a pickup, start (62.3, -10.3) (12-21)
 void tenth_auton();   // ninth_auton's route, faster: all three scores in under 15 s
 void ninth_auton();   // generated from run16.csv: three scores and three pickups (12-21)
 void test_drive_48();   // 48 in accuracy test, tuned drive PID
