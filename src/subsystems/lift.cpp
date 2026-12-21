@@ -195,6 +195,8 @@ double claw_distance_in() {
 void toggle_limits() { limits_on = !limits_on; }
 bool limits_enabled() { return limits_on; }
 
+double target() { return target_in; }
+
 bool is_homing() {
   return homing;
 }

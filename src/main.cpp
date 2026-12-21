@@ -96,16 +96,11 @@ void initialize() {
         continue;
       }
       debug_screen();
-      {
-        char hb[64];
-        int bad = sensorcheck::check(hb, sizeof hb);
-        pros::screen::print(TEXT_MEDIUM, 10, "%-3s %-40s", bad ? "BAD" : "ok", hb);
-      }
       if (align::installed() && !pros::competition::is_autonomous()) {   // how to nudge the robot onto the selected auton's start (the auton itself prints its own result here)
         char buf[64];
         align::expected = auton_options[auton_index].start;
         align::line(buf, sizeof buf);
-        pros::screen::print(TEXT_MEDIUM, 4, "%s", buf);
+        pros::screen::print(TEXT_MEDIUM, 2, "%s", buf);
       }
       const char* mode = pros::competition::is_disabled() ? "DISABLED" : pros::competition::is_autonomous() ? "AUTON   " : "DRIVER  ";
       pros::screen::print(TEXT_MEDIUM, 11, "%c %s %s  %-16s up %ds     ", "|/-\\"[n++ % 4], mode, pros::competition::is_connected() ? "FIELD" : "     ",
@@ -194,24 +189,21 @@ void drive_with_anti_tip() {
 }
 
 // brain screen for testing
-void debug_screen() {
-  pros::screen::print(TEXT_MEDIUM, 0, "odom H %.2f  V %.2f in        ", horizontal_tracker.get(), vertical_tracker.get());
-  pros::screen::print(TEXT_MEDIUM, 1, "lift mA: %d  pos: %.1f  raw: %.1f %s      ", lift::current_ma(), lift::position(),
-                      lift::raw_angle(), lift::touched() ? "TOUCH" : "");
-  pros::screen::print(TEXT_MEDIUM, 2, "pitch/roll: %.1f / %.1f        ", chassis.imu->get_pitch(), chassis.imu->get_roll());
-  pros::screen::print(TEXT_MEDIUM, 3, "claw distance: %.2f in        ", lift::claw_distance_in());
-  pros::screen::print(TEXT_MEDIUM, 5, "claw: %s  %d mA  %d rpm        ", claw::state_name(), claw::current_ma(), claw::velocity_rpm());
-  pros::screen::print(TEXT_MEDIUM, 6, "last close: peak %d mA  %s        ", claw::peak_ma(), claw::gripped() ? "GRIPPED" : "no grip yet");
-  pros::screen::print(TEXT_MEDIUM, 7, "heading %.1f  drive in L %.1f R %.1f        ", chassis.imu->get_heading(),
-                      chassis.drive_sensor_left(), chassis.drive_sensor_right());
-  pros::screen::print(TEXT_MEDIUM, 8, "toggle %s L %.0f/%d R %.0f/%d        ", toggles::target_name(), toggles::hue_left(),
-                      toggles::prox_left(), toggles::hue_right(), toggles::prox_right());
-  // drive motor temperatures in C. at 55 the motors start cutting their power, which makes the drivetrain pull to one side
-  pros::screen::print(TEXT_MEDIUM, 9, "temps C  LF %.0f LB %.0f RF %.0f RB %.0f   ", pros::c::motor_get_temperature(std::abs(PORT_DRIVE_LF)),
-                      pros::c::motor_get_temperature(std::abs(PORT_DRIVE_LB)), pros::c::motor_get_temperature(std::abs(PORT_DRIVE_RF)),
-                      pros::c::motor_get_temperature(std::abs(PORT_DRIVE_RB)));
-  pros::screen::print(TEXT_MEDIUM, 10, "%s  %d rows (%.1f s)  x %.1f y %.1f t %.0f      ", recorder::recording() ? "RECORDING" : recorder::replaying() ? "REPLAY LOG" : recorder::busy() ? "PRINTING " : recorder::replay_not_logged() ? "NOT LOGGED" : "tap=print ",
-                      recorder::rows_stored(), recorder::rows_stored() / 20.0, chassis.odom_x_get(), chassis.odom_y_get(), chassis.odom_theta_get());
+void debug_screen() {   // one labeled fact per row, plain words. row 2 is the start alignment (the auton prints its result there), row 11 is the status line
+  char hb[64];
+  int bad = sensorcheck::check(hb, sizeof hb);
+  double temp = 0;
+  for (int p : {PORT_DRIVE_LF, PORT_DRIVE_LB, PORT_DRIVE_RF, PORT_DRIVE_RB}) temp = std::fmax(temp, pros::c::motor_get_temperature(std::abs(p)));   // at 55 C the motors cut power and the drivetrain pulls to one side
+  pros::screen::print(TEXT_MEDIUM, 0, "AUTON: %-20s                    ", auton_options[auton_index].name);
+  pros::screen::print(TEXT_MEDIUM, 1, "SELF-CHECK: %-44s", bad ? hb : "all sensors ok");
+  pros::screen::print(TEXT_MEDIUM, 3, "ROBOT AT: x %.1f  y %.1f  facing %.0f deg      ", chassis.odom_x_get(), chassis.odom_y_get(), chassis.odom_theta_get());
+  if (lift::is_homing()) pros::screen::print(TEXT_MEDIUM, 4, "LIFT: %.1f in, going to %.1f in          ", lift::claw_distance_in(), lift::target());
+  else pros::screen::print(TEXT_MEDIUM, 4, "LIFT: %.1f in, holding                   ", lift::claw_distance_in());
+  pros::screen::print(TEXT_MEDIUM, 5, "CLAW: %s, %s              ", claw::state_name(), claw::gripped() ? "holding something" : "empty");
+  pros::screen::print(TEXT_MEDIUM, 6, "RECORDER: %s  %d rows (%.1f s)        ", recorder::recording() ? "RECORDING" : recorder::replaying() ? "logging replay" : recorder::busy() ? "PRINTING" : recorder::replay_not_logged() ? "replay not logged" : "tap screen = print", recorder::rows_stored(), recorder::rows_stored() / 20.0);
+  pros::screen::print(TEXT_MEDIUM, 7, "TILT: pitch %.1f  roll %.1f  (heading %.0f)      ", chassis.imu->get_pitch(), chassis.imu->get_roll(), chassis.imu->get_heading());
+  pros::screen::print(TEXT_MEDIUM, 8, "TOGGLE GOAL: %s                    ", toggles::target_name());
+  pros::screen::print(TEXT_MEDIUM, 9, "DRIVE MOTORS: hottest %.0f C     BATTERY %.0f%%      ", temp, pros::battery::get_capacity());
 }
 
 void opcontrol() {

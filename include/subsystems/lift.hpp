@@ -13,6 +13,7 @@ void go_async(double inches);      // for autons: starts going to the height and
 void go_to_cup_and_pin();          // button A
 void go_to_pin();                  // button B
 void go_to_extract_pin();          // button X
+double target();                // the height it is going to (in), valid while is_homing()
 bool is_homing();                  // true while going to a height
 
 void toggle_limits();   // turns the top/bottom/floor limits off, or back on

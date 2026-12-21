@@ -247,11 +247,11 @@ static void set_start_pose() {
   }
   if (std::hypot(ox, oy) > MAX_SHIFT_IN || std::fabs(oh) > MAX_TURN_DEG) {
     chassis.odom_xyt_set(0.0, 0.0, 0.0);   // too far off to be a small error: the robot is in the wrong place, don't chase it
-    pros::screen::print(TEXT_MEDIUM, 4, "ALIGN off by %.1f in %.0f deg: NOT corrected        ", std::hypot(ox, oy), oh);
+    pros::screen::print(TEXT_MEDIUM, 2, "ALIGN off by %.1f in %.0f deg: NOT corrected        ", std::hypot(ox, oy), oh);
     return;
   }
   chassis.odom_xyt_set(ox, oy, oh);
-  pros::screen::print(TEXT_MEDIUM, 4, "START x %.1f y %.1f h %.0f (moved %.1f in)      ", got_field.x, got_field.y, std::fmod(got_field.h + 360, 360), std::hypot(ox, oy));
+  pros::screen::print(TEXT_MEDIUM, 2, "START x %.1f y %.1f h %.0f (moved %.1f in)      ", got_field.x, got_field.y, std::fmod(got_field.h + 360, 360), std::hypot(ox, oy));
 }
 
 bool field_start(Pose& out) {   // the nominal start: the selected auton's, or the default one
