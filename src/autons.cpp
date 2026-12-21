@@ -441,14 +441,13 @@ void seventh_auton() {
   chassis.pid_wait();   // lined up on the pin/goal: a full stop at the lead point
   chassis.pid_turn_set(93_deg, 100);   // exact heading at the pin/goal
   chassis.pid_wait();
-  chassis.pid_drive_set(8_in, 80);   // straight in, heading held, onto the pin/goal
+  chassis.pid_drive_set(8_in, 35);   // straight in, heading held, onto the pin/goal
   chassis.pid_wait();
   align::fix();   // a wall is in sensor range here: moves the odom toward what the sensors read (Kalman gain, align.cpp)
   lift::move_to(4.1, 800, 1.5);
   claw::open();
   claw::close();  // pulls in while it drives to the pickup
-  chassis.pid_odom_set({{{-1.1_in, 15.7_in}, ez::rev, 90},
-                        {{-7.1_in, 15.4_in}, ez::rev, 45}}, true);
+  chassis.pid_odom_set({{-7.1_in, 15.4_in}, ez::rev, 35}, true);
   chassis.pid_wait();
   align::fix();   // a wall is in sensor range here: moves the odom toward what the sensors read (Kalman gain, align.cpp)
   claw::grab(50);  // waits until it has it
@@ -456,11 +455,12 @@ void seventh_auton() {
   lift::move_to(2.1, 800, 1.5);
   chassis.pid_turn_set(45_deg, 100);
   chassis.pid_wait();
-  chassis.pid_odom_set({{6.3_in, 30.7_in}, ez::fwd, 100}, true);
+  chassis.pid_odom_set({{{2.7_in, 23.2_in}, ez::fwd, 100},
+                        {{6.3_in, 30.7_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   auton::lift_when(6.3, 30.7, 9);   // the lift was already going up when it left the stop
   claw::close();  // pulls in while it drives to the pickup
-  chassis.pid_odom_set({{8.4_in, 33.6_in, 41_deg}, ez::fwd, 45}, true);
+  chassis.pid_odom_set({{8.4_in, 33.6_in, 41_deg}, ez::fwd, 35}, true);
   chassis.pid_wait();
   claw::grab(50);  // waits until it has it
   claw::keep_closing();

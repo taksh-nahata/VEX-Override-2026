@@ -36,7 +36,7 @@ STILL_R, STILL_DEG, STILL_MERGE_IN = 1.0, 4.0, 1.5   # in / deg: staying inside 
 TURN_MIN = 15                 # degrees of turning in place that count as a turn
 RDP_EPS = 1.0                 # in: wiggle in the path smaller than this is thrown away (fidelity.py: 2.0 let the code stray 1.8 in from the path you pushed)
 HEADING_MIN = 12              # degrees: an end heading further than this from the travel direction becomes a boomerang end
-SLOW_DIST, SLOW_SPEED = 6.0, 45   # a pickup is approached fast, then the last SLOW_DIST inches at SLOW_SPEED
+SLOW_DIST, SLOW_SPEED = 8.0, 35   # a pickup is approached fast, then the last SLOW_DIST inches at SLOW_SPEED
 SCORE_SPEED = 90              # speed into a goal
 LIFT_AFTER_IN = 4             # in: a lift raise during a drive starts after the robot has gone this far (past its speed-up)
 LIFT_STEP = 1.5              # in: lift changes smaller than this are ignored
@@ -1125,7 +1125,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
             note_start += "; " + note
             if guess: start = guess
     marks = mark_report(R, start) if start and R.sensors and mark_groups(R) else []
-    if start and "--landmarks" in sys.argv:
+    if start and "--no-landmarks" not in sys.argv:   # on by default: pickups/scores are moved onto the CAD pins/goals
         marks.append("// " + warp_to_landmarks(R, kps, start))
     poses, runs_note = merge_runs(R, kps, [(R2, keypoints(R2)) for R2 in extra], sts=sts)
     snaps, notes, summary = plan_snaps(R, kps, start, poses) if start and ("--snap" in sys.argv or MAP_MODE) else ({}, {}, "nothing snapped to the field (off: the claw position is not measured yet; --snap turns it on)")
@@ -1161,6 +1161,9 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
             out.append(f"// key point {k}: the robot's footprint is {goal_overlap(start, pose):.1f} in inside a goal here (field CAD): it will touch the goal and stop short of this point")
         close_ev =[e for e in K["events"] if e[1] == "close"]
         pickup, score = bool(close_ev), any(e[1] == "open" for e in K["events"])
+        # a stop just before a pickup (12-21: the recording paused 3.6 in short of it, the fast leg ended with the claw tip touching the pin) is part of the slow approach too
+        near_pickup = k + 1 < len(kps) and any(e[1] == "close" for e in kps[k + 1]["events"]) and math.hypot(poses[k + 1][0] - pose[0], poses[k + 1][1] - pose[1]) < SLOW_DIST + 4
+        slowz = pickup or near_pickup
         first_move, mid, post_turn, drive_cmd, start_turn_cmd, length = [], [], [], None, None, 0
         wait = "chassis.pid_wait();" if K["still"] or K["events"] and any(e[1] == "close" for e in K["events"]) else "chassis.pid_wait_quick_chain();"
 
@@ -1243,15 +1246,15 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                     length += seg_len
                     cur_h = wrap(pose[2]) if with_heading else facing
                     fast = min(max_speed, 110 if seg_len > 30 else 100 if seg_len > 18 else 90 if seg_len > 10 else 80)
-                    end_speed = (SLOW_SPEED if pickup else min(fast, SCORE_SPEED) if score else fast) if last else fast
+                    end_speed = (SLOW_SPEED if slowz else min(fast, SCORE_SPEED) if score else fast) if last else fast
                     wps, cum = [], 0.0
                     for i in range(1, len(pts)):
                         seg = math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
-                        if last and pickup and seg_len > SLOW_DIST + 4 and cum < seg_len - SLOW_DIST < cum + seg:   # the point where it starts to slow
+                        if last and slowz and seg_len > SLOW_DIST + 4 and cum < seg_len - SLOW_DIST < cum + seg:   # the point where it starts to slow
                             f = (seg_len - SLOW_DIST - cum) / seg
                             wps.append((pts[i - 1][0] + f * (pts[i][0] - pts[i - 1][0]), pts[i - 1][1] + f * (pts[i][1] - pts[i - 1][1]), None, fast))
                         cum += seg
-                        slow_part = last and pickup and cum > seg_len - SLOW_DIST + 1e-9 and i < len(pts) - 1
+                        slow_part = last and slowz and cum > seg_len - SLOW_DIST + 1e-9 and i < len(pts) - 1
                         wps.append((pts[i][0], pts[i][1], None, SLOW_SPEED if slow_part else fast))
                     wps[-1] = (p1[0], p1[1], wrap(pose[2]) if with_heading else None, end_speed)
                     if len(wps) >= 2 and "--no-refine" not in sys.argv:   # the robot smooths the path and cuts corners: move the waypoints so the real path is the one you pushed
