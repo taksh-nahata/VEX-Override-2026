@@ -1275,7 +1275,7 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
                         return f"{{{{{num(w[0])}_in, {num(w[1])}_in{h}}}, {dr}, {w[3]}}}"
                     if lead_used:
                         cmds.append(f"chassis.pid_odom_set({{{{{num(p1[0])}_in, {num(p1[1])}_in}}, ez::fwd, {end_speed}}}, true);   // straight in onto the pin/goal, to the odom position: a wheel-distance drive overshot 2.5 in at the first goal (12-21 run11)")
-                    elif len(wps) == 1 and rev and last and wps[0][2] is None and blocked_prev and seg_len >= 3:
+                    elif "--relative-backout" in sys.argv and len(wps) == 1 and rev and last and wps[0][2] is None and blocked_prev and seg_len >= 3:   # off by default: the wheel-encoder drive does not track distance on this robot (12-21 logs), odom moves do
                         ux, uy = (p1[0] - p0[0]) / (seg_len or 1), (p1[1] - p0[1]) / (seg_len or 1)   # the way it travels: backing further along it clears the goal
                         hs = [pose[2]] + ([poses[k + 1][2]] if k + 1 < len(poses) else [])
                         extra_back = 0.0
