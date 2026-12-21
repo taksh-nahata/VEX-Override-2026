@@ -624,24 +624,25 @@ void ninth_auton() {
   chassis.pid_wait();
 }
 
-// ninth_auton's route with the dead time cut (run18 replay: the third score opened at 19.2 s, this aims for about 13.5 s). Same points, same claw/lift heights. What changed:
-//  - the toggle flip runs in the background (the start waited 0.45 s for it)
-//  - every turn ends at pid_wait_quick_chain (within 3 deg) instead of a full settle: the odom move after it steers onto the point anyway
-//  - the stop at each lead point is a quick chain too (the final straight still goes to the exact odom point)
-//  - the lift lowers for a score while the last 4 in of the straight run, not after it (run18: 0.85-1.1 s of waiting at each score)
+// ninth_auton's route with the dead time cut. run19 (first try) was too aggressive: it skipped the toggle wait, quick-chained a FAST drive (overshot the lead point and the first goal
+// ended 3.6 in off), so this one keeps ninth's stops everywhere the robot is moving fast. What is different from ninth_auton:
+//  - after a pickup it turns straight at the goal and drives in one move (no lead point, stop, small turn, stop); the goal-facing end point is recomputed for that heading so the claw
+//    still lands on the same spot of the goal
+//  - turns end with pid_wait_quick_chain (3 deg): the robot is not moving then, and the odom move after it steers onto its point
+//  - the lift lowers over the last ~4 in of each score's straight instead of after it
 //  - ends right after the third score opens
 void tenth_auton() {
   align::start();
   auton::tight_stops(true);
   chassis.pid_turn_chain_constant_set(3_deg);
-  auton::flip_toggles_async();
+  auton::flip_toggles();   // waits until the toggles are the right color
   claw::grab(50);
   claw::keep_closing();
   auton::lift_when(0, 0, 9.5);
-  // first goal
-  chassis.pid_odom_set({{-0.1_in, 16_in}, ez::fwd, 100}, true);
-  chassis.pid_wait_quick_chain();
-  chassis.pid_turn_set({7.9_in, 15.9_in}, ez::fwd, 127);
+  // first goal (as ninth)
+  chassis.pid_odom_set({{-0.1_in, 16_in}, ez::fwd, 90}, true);
+  chassis.pid_wait();
+  chassis.pid_turn_set({7.9_in, 15.9_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
   auton::lift_when(5.4, 15.9, 4.2);   // lowers over the last inches of the straight
   chassis.pid_odom_set({{7.9_in, 15.9_in}, ez::fwd, 80}, true);
@@ -650,53 +651,47 @@ void tenth_auton() {
   lift::move_to(4.2, 800, 1.5);
   claw::open();
   claw::close();   // closes once the open is done and it has backed away from the goal
-  chassis.pid_odom_set({{-6.4_in, 15.2_in}, ez::rev, 110}, true);
-  chassis.pid_wait_quick_chain();
+  chassis.pid_odom_set({{-6.4_in, 15.2_in}, ez::rev, 90}, true);
+  chassis.pid_wait();
   align::fix();
-  chassis.pid_turn_set(44_deg, 127);
+  chassis.pid_turn_set(44_deg, 100);
   chassis.pid_wait_quick_chain();
-  // second pickup
+  // second pickup (as ninth)
   auton::lift_when(-3.6, 17.5, 2);
-  chassis.pid_odom_set({{{8.3_in, 30.9_in}, ez::fwd, 110},
-                        {{13.3_in, 37.1_in}, ez::fwd, 40}}, true);
+  chassis.pid_odom_set({{{8.3_in, 30.9_in}, ez::fwd, 100},
+                        {{13.3_in, 37.1_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
-  chassis.pid_turn_set(177_deg, 127);
+  // second score: turn at the goal and drive in, one move
+  chassis.pid_turn_set({14.34_in, 22.78_in}, ez::fwd, 100);
   lift::go_async(14.2);
   chassis.pid_wait_quick_chain();
-  // second score
-  chassis.pid_odom_set({{14.9_in, 30.8_in}, ez::fwd, 100}, true);
-  chassis.pid_wait_quick_chain();
-  chassis.pid_turn_set({14.9_in, 22.8_in}, ez::fwd, 127);
-  chassis.pid_wait_quick_chain();
-  auton::lift_when(14.9, 25.3, 5.4);
-  chassis.pid_odom_set({{14.9_in, 22.8_in}, ez::fwd, 80}, true);
+  auton::lift_when(14.1, 25.3, 5.4);
+  chassis.pid_odom_set({{{13.7_in, 30.8_in}, ez::fwd, 100},
+                        {{14.34_in, 22.78_in}, ez::fwd, 70}}, true);
   chassis.pid_wait();
   lift::move_to(5.4, 800, 1.5);
   claw::open();
   claw::close();
-  chassis.pid_odom_set({{14.8_in, 40.5_in}, ez::rev, 110}, true);
-  chassis.pid_wait_quick_chain();
-  // third pickup
+  chassis.pid_odom_set({{14.8_in, 40.5_in}, ez::rev, 90}, true);
+  chassis.pid_wait();
+  // third pickup (as ninth)
   auton::lift_when(14.8, 41.2, 2);
-  chassis.pid_turn_set({31.1_in, 23.5_in}, ez::fwd, 127);
+  chassis.pid_turn_set({31.1_in, 23.5_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{{31.1_in, 23.5_in}, ez::fwd, 127},
-                        {{36.5_in, 17.7_in}, ez::fwd, 40}}, true);
+  chassis.pid_odom_set({{{31.1_in, 23.5_in}, ez::fwd, 110},
+                        {{36.5_in, 17.7_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
   auton::lift_when(36.5, 17.6, 23.9);
-  chassis.pid_turn_set({30_in, 15.4_in}, ez::fwd, 127);
+  // third score: turn at the goal and drive in, one move
+  chassis.pid_turn_set({21.97_in, 16.28_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  // third score
-  chassis.pid_odom_set({{30_in, 15.4_in}, ez::fwd, 100}, true);
-  chassis.pid_wait_quick_chain();
-  chassis.pid_turn_set({22_in, 15.6_in}, ez::fwd, 127);
-  chassis.pid_wait_quick_chain();
-  auton::lift_when(24.5, 15.6, 15);
-  chassis.pid_odom_set({{22_in, 15.6_in}, ez::fwd, 80}, true);
+  auton::lift_when(24.5, 16.5, 15);
+  chassis.pid_odom_set({{{29.9_in, 17.1_in}, ez::fwd, 100},
+                        {{21.97_in, 16.28_in}, ez::fwd, 70}}, true);
   chassis.pid_wait();
   align::fix();
   lift::move_to(15, 800, 1.5);
