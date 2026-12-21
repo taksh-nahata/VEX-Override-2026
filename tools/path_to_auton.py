@@ -1436,6 +1436,18 @@ def convert(R, name, max_speed=110, start=None, extra=(), targets=None, tight=Tr
     ls = [l for i, l in enumerate(ls) if not (_lw(l) and i > 0 and _lw(ls[i - 1]) and math.hypot(_lw(l)[0] - _lw(ls[i - 1])[0], _lw(l)[1] - _lw(ls[i - 1])[1]) < 1.0)]   # two lift triggers on one spot fire together: the first line is the later move, keep it
     # two lift::go_async in a row: only the last one counts, drop the first
     ls = [l for i, l in enumerate(ls) if not (l.strip().startswith("lift::go_async") and i + 1 < len(ls) and ls[i + 1].strip().startswith("lift::go_async"))]
+    # the claw is a spinning intake: it starts closing as soon as the robot has let go of the last score and backed off (close() waits out the open by itself), not 3.5 in before the pin
+    out_l, last_open = [], None
+    for l in ls:
+        if l.strip() == "claw::open();":
+            out_l.append(l)
+            last_open = len(out_l)
+        elif l.strip().startswith("auton::claw_close_when(") and last_open is not None:
+            out_l.insert(last_open, "  claw::close();   // closes once the open is done and it has backed away from the goal: the claw runs the whole way to the pin")
+            last_open = None
+        else:
+            out_l.append(l)
+    ls = out_l
     body = "\n".join(ls)
     return f"{head}void {name}() {{\n{body}\n}}\n"
 

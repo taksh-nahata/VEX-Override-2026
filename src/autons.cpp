@@ -561,6 +561,7 @@ void ninth_auton() {
   align::fix();   // a wall is in sensor range here: moves the odom toward what the sensors read (Kalman gain, align.cpp)
   lift::move_to(4.2, 800, 1.5);
   claw::open();
+  claw::close();   // closes once the open is done and it has backed away from the goal: the claw runs the whole way to the pin
   chassis.pid_odom_set({{-6.4_in, 15.2_in}, ez::rev, 90}, true);
   chassis.pid_wait();
   align::fix();   // a wall is in sensor range here: moves the odom toward what the sensors read (Kalman gain, align.cpp)
@@ -569,7 +570,6 @@ void ninth_auton() {
   chassis.pid_wait();
   // key point 5 (8.6, 31.0) is a turn and a hop on the way: the drive turns toward the next stop and goes straight there
   auton::lift_when(-3.6, 17.5, 2);   // the lift started moving at this spot in the recording
-  auton::claw_close_when(11.1, 34.4);  // closes 3.5 in before the pickup, in the background
   chassis.pid_odom_set({{{8.3_in, 30.9_in}, ez::fwd, 100},
                         {{13.3_in, 37.1_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
@@ -586,13 +586,13 @@ void ninth_auton() {
   chassis.pid_wait();
   lift::move_to(5.4, 800, 1.5);
   claw::open();
+  claw::close();   // closes once the open is done and it has backed away from the goal: the claw runs the whole way to the pin
   chassis.pid_odom_set({{14.8_in, 40.5_in}, ez::rev, 90}, true);
   chassis.pid_wait();
   // key point 10 (14.8, 41.2) is a turn and a hop on the way: the drive turns toward the next stop and goes straight there
   auton::lift_when(14.8, 41.2, 2);   // the lift started moving at this spot in the recording
   chassis.pid_turn_set({31.1_in, 23.5_in}, ez::fwd, 100);
   chassis.pid_wait();
-  auton::claw_close_when(34.1, 20.2);  // closes 3.5 in before the pickup, in the background
   chassis.pid_odom_set({{{31.1_in, 23.5_in}, ez::fwd, 110},
                         {{36.5_in, 17.7_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
