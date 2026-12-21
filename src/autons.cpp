@@ -698,8 +698,9 @@ void tenth_auton() {
   claw::open();
 }
 
-// tenth_auton mirrored (odom x and headings negated): the same route from the start spot on the other side of the field (12-21). No align::fix here: the wall readings at the
-// mirrored spots have not been checked, start alignment only.
+// run22.csv (12-21: recorded on the other start spot; the field is tilted, so this is NOT tenth mirrored). Same structure as tenth_auton: the first goal as recorded, a direct
+// turn-and-drive into scores 2 and 3 (end points recomputed for that heading so the claw lands where it did in the recording), the lift lowering over the last inches of each
+// straight, quick-chained turns, ends after the third score. Pickup/score points were moved onto the CAD pins/goals by the converter (--pickup 5 9, --score 1 7 11).
 void eleventh_auton() {
   align::start();
   auton::tight_stops(true);
@@ -707,59 +708,60 @@ void eleventh_auton() {
   auton::flip_toggles();   // waits until the toggles are the right color
   claw::grab(50);
   claw::keep_closing();
-  auton::lift_when(0, 0, 9.5);
-  // first goal (as ninth)
-  chassis.pid_odom_set({{0.1_in, 16_in}, ez::fwd, 90}, true);
+  auton::lift_when(0, 0, 7.6);
+  // first goal
+  chassis.pid_odom_set({{2.1_in, 15.1_in}, ez::fwd, 90}, true);
   chassis.pid_wait();
-  chassis.pid_turn_set({-7.9_in, 15.9_in}, ez::fwd, 100);
+  chassis.pid_turn_set({-5.9_in, 15.1_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(-5.4, 15.9, 4.2);   // lowers over the last inches of the straight
-  chassis.pid_odom_set({{-7.9_in, 15.9_in}, ez::fwd, 80}, true);
+  auton::lift_when(-3.4, 15.1, 4.2);   // lowers over the last inches of the straight
+  chassis.pid_odom_set({{-5.9_in, 15.1_in}, ez::fwd, 80}, true);
   chassis.pid_wait();
   lift::move_to(4.2, 800, 1.5);
   claw::open();
   claw::close();   // closes once the open is done and it has backed away from the goal
-  chassis.pid_odom_set({{6.4_in, 15.2_in}, ez::rev, 90}, true);
+  chassis.pid_odom_set({{8.9_in, 13.2_in}, ez::rev, 90}, true);
   chassis.pid_wait();
-  chassis.pid_turn_set(-44_deg, 100);
+  // second pickup
+  auton::lift_when(7.7, 15.8, 2);
+  chassis.pid_turn_set({-5.9_in, 31.2_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  // second pickup (as ninth)
-  auton::lift_when(3.6, 17.5, 2);
-  chassis.pid_odom_set({{{-8.3_in, 30.9_in}, ez::fwd, 100},
-                        {{-13.3_in, 37.1_in}, ez::fwd, 35}}, true);
+  chassis.pid_odom_set({{{-5.9_in, 31.2_in}, ez::fwd, 110},
+                        {{-11.2_in, 37.2_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
   // second score: turn at the goal and drive in, one move
-  chassis.pid_turn_set({-14.34_in, 22.78_in}, ez::fwd, 100);
-  lift::go_async(14.2);
+  chassis.pid_turn_set({-12.86_in, 22.76_in}, ez::fwd, 100);
+  lift::go_async(18.4);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(-14.1, 25.3, 5.4);
-  chassis.pid_odom_set({{{-13.7_in, 30.8_in}, ez::fwd, 100},
-                        {{-14.34_in, 22.78_in}, ez::fwd, 70}}, true);
+  auton::lift_when(-12.6, 25.2, 6.1);
+  chassis.pid_odom_set({{{-11.9_in, 30.7_in}, ez::fwd, 100},
+                        {{-12.86_in, 22.76_in}, ez::fwd, 70}}, true);
   chassis.pid_wait();
-  lift::move_to(5.4, 800, 1.5);
+  lift::move_to(6.1, 800, 1.5);
   claw::open();
   claw::close();
-  chassis.pid_odom_set({{-14.8_in, 40.5_in}, ez::rev, 90}, true);
+  chassis.pid_odom_set({{{-12.9_in, 37.2_in}, ez::rev, 90},
+                        {{-11.5_in, 40.4_in}, ez::rev, 90}}, true);
   chassis.pid_wait();
-  // third pickup (as ninth)
-  auton::lift_when(-14.8, 41.2, 2);
-  chassis.pid_turn_set({-31.1_in, 23.5_in}, ez::fwd, 100);
+  // third pickup
+  lift::go_async(2.1);
+  chassis.pid_turn_set({-28.9_in, 23.3_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{{-31.1_in, 23.5_in}, ez::fwd, 110},
-                        {{-36.5_in, 17.7_in}, ez::fwd, 35}}, true);
+  chassis.pid_odom_set({{{-28.9_in, 23.3_in}, ez::fwd, 110},
+                        {{-34.5_in, 17.6_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
-  auton::lift_when(-36.5, 17.6, 23.9);
-  // third score: turn at the goal and drive in, one move
-  chassis.pid_turn_set({-21.97_in, 16.28_in}, ez::fwd, 100);
+  lift::go_async(19.6);
+  // third score
+  chassis.pid_turn_set({-19.94_in, 15.37_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(-24.5, 16.5, 15);
-  chassis.pid_odom_set({{{-29.9_in, 17.1_in}, ez::fwd, 100},
-                        {{-21.97_in, 16.28_in}, ez::fwd, 70}}, true);
+  auton::lift_when(-22.4, 15.8, 9.6);
+  chassis.pid_odom_set({{{-27.8_in, 16.6_in}, ez::fwd, 100},
+                        {{-19.94_in, 15.37_in}, ez::fwd, 70}}, true);
   chassis.pid_wait();
-  lift::move_to(15, 800, 1.5);
+  lift::move_to(9.6, 800, 1.5);
   claw::open();
 }
