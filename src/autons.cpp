@@ -779,7 +779,7 @@ constexpr double SKILLS_X_SHIFT = 3.0;
 // tuning, in inches, in the odom frame (X = up the field = odom y, Y = across = odom x). skills7 feedback: pickup 1 and score 2 were too short in X, goal B stops needed more X
 constexpr double P1_X = 4.0;      // pickup 1 and score 2 further up the field
 constexpr double B_X_ADD = 3.5;   // goal B stops further up the field
-constexpr double B_Y_ADD = 0.5;   // goal B stops further across (odom x, toward the top wall)
+constexpr double B_Y_ADD = 0.25;   // goal B stops further across (odom x, toward the top wall)
 constexpr double TOGGLE_X = 57.0, TOGGLE_Y = 63.0;   // odom (after the shift) of the robot against the top-wall toggle; skills2 by hand: x 59.2 unshifted = 56.2, y 63.7
 constexpr double LANE_X = 52.0;                                     // the lane to the loader corner, odom x: field y 58.4 (3.75 in from the top wall, sensor 8 in from the center) minus the start y 8.4, same start as tenth_auton
 constexpr double LOADER_Y[3] = {0.2, 1.4, 3.2};                     // how deep the claw goes for loader pickup 1..3 (it sits deeper in the first ones)
