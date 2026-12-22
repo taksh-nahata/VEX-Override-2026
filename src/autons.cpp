@@ -798,7 +798,10 @@ constexpr double LIFT_CLEAR = 3.5;
 void score_open(double height) {
   lift::move_to(height, 800, 1.5);
   claw::release();                                   // 1 open and wait until it is open: the pin is out of the claw
-  lift::move_to(height + LIFT_CLEAR, 800, 1.0);      // 2 lift the OPEN claw up and off the pin (skills6: closing first took the pin back out with it)
+  // 2 lift the OPEN claw up and off the pin (skills6: closing first took the pin back out with it). the first move only gets within 1.5 in of the height (skills9: it was already at 5.7
+  // for 4.2), so raising to height + 3.5 within 1 in was a rise of ~1 in. the rise is measured from where the claw really is: at least 3 in, and it waits until it is there
+  double up = std::max(height + LIFT_CLEAR, lift::claw_distance_in() + 3.0);
+  lift::move_to(up, 1500, 0.5);
   claw::close();                                     // 3 only now close, then the caller backs away
 }
 
