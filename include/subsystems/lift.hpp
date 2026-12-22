@@ -25,6 +25,7 @@ double position();   // degrees above the bottom
 double raw_angle();  // rotation sensor reading
 std::int32_t current_ma();
 double claw_distance_in();
+void stop();   // cancels any height it was going to, holds where it is (the abort button)
 void trace(bool on);   // prints the raw distance sensor 100 times a second while on (a debug aid for the lift sway)
 
 }  // namespace lift

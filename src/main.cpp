@@ -251,8 +251,8 @@ void opcontrol() {
             if (toggles::running()) toggles::run();   // a toggle flip in progress
             chassis.pid_targets_reset();
             chassis.drive_set(0, 0);
-            claw::stop();                 // everything else the auton had started: the claw ...
-            lift::stop();                 // ... and the lift stay where they are, the driver has them again
+            claw::stop();                 // the claw and the lift stay where they are, the driver has them again
+            lift::stop();
             recorder::replay_end();
             master.print(2, 0, "STOPPED       ");
             while (master.get_digital(pros::E_CONTROLLER_DIGITAL_Y)) pros::delay(20);
