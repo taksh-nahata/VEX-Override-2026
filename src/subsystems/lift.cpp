@@ -1,6 +1,7 @@
 #include "api.h"
 #include "globals.hpp"
 #include "subsystems/lift.hpp"
+#include "subsystems/recorder.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -263,6 +264,7 @@ void move_to(double inches, int timeout_ms, double near_in) {
     update(0);
     pros::delay(10);
   }
+  recorder::event("liftto", inches, claw_distance_in(), pros::millis() - t0);   // wanted, got, ms it took
 }
 
 void go_to_cup_and_pin() { go_to_height(1.65); }

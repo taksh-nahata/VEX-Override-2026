@@ -240,8 +240,10 @@ void opcontrol() {
       std::uint32_t t0 = pros::millis();
       bool stopped = false;
       {   // the exact code a match runs (brakes on HOLD, sensors reset), so a test at home is the same as at a comp. in its own task so Y can stop it
-        pros::Task run([] { autonomous(); });
-        while (run.get_state() != pros::E_TASK_STATE_DELETED) {
+        static volatile bool auton_done;   // the task says when it is finished: get_state() of a finished task is not reliable
+        auton_done = false;
+        pros::Task run([] { autonomous(); auton_done = true; });
+        while (!auton_done) {
           if (master.get_digital(pros::E_CONTROLLER_DIGITAL_Y)) {   // STOP: only the auton ends, the program keeps running and the replay log is still saved
             stopped = true;
             run.remove();

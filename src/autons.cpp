@@ -775,6 +775,7 @@ void eleventh_auton() {
 // (tools/path_to_auton.py), not the raw recorded numbers. every goal's stack grows, so the open height does too (A 4.5 / 5.3 / 11.8, B 4.1 / 5.2 / 13.0).
 // after the last score it drives up the lane, along the top wall and down the middle line, claw open and low, as recorded.
 namespace {
+constexpr double SKILLS_X_SHIFT = 3.0;
 constexpr double LANE_X = 50.0;                                     // the lane to the loader corner, odom x: field y 58.4 (3.75 in from the top wall, sensor 8 in from the center) minus the start y 8.4, same start as tenth_auton
 constexpr double LOADER_Y[3] = {0.2, 1.4, 3.2};                     // how deep the claw goes for loader pickup 1..3 (it sits deeper in the first ones)
 // goal B stops from the field CAD, not the hand-pushed recording (its first two stops were 7 and 3 in short of the goal): the claw tip 7.06 in from the goal center, which is how far the
@@ -788,89 +789,47 @@ void score_open(double height) {
   claw::close();   // closes once the open is done, while it backs away
 }
 
-// the loader pocket needs the claw square (heading 180) and the robot 3.75 in from the top wall, every time. the left distance sensor (port 19, 8 in left of the center) reads that wall.
-// loops up to 3 times: turn square if off by more than 0.7 deg, read the wall (median of 5), done if within 0.4 in. else fix the odom to what the sensor says and step sideways
-// by BACKING OUT on a slant (away from the pocket, where there is room), then square up again. gives up quietly if the sensor sees nothing or the error is over 7 in.
-constexpr double WALL_IN = 3.75, WALL_TOL_IN = 0.4, HEAD_TOL_DEG = 0.7;
-void lane_align() {
-  for (int tries = 0; tries < 3; tries++) {
-    double err = std::fmod(chassis.odom_theta_get() - 180.0, 360.0);
-    if (err > 180) err -= 360;
-    if (err < -180) err += 360;
-    if (std::fabs(err) > HEAD_TOL_DEG) {
-      chassis.pid_turn_set(180_deg, 90);
-      chassis.pid_wait();
-    }
-    int mm[5];
-    for (int k = 0; k < 5; k++) { mm[k] = align::raw_mm(2); pros::delay(25); }
-    std::sort(mm, mm + 5);
-    if (mm[2] <= 0 || mm[2] > 300) return;   // sees nothing (or something far): leave it
-    double e = mm[2] / 25.4 - WALL_IN;       // + = too far from the wall
-    if (std::fabs(e) <= WALL_TOL_IN) return;
-    if (std::fabs(e) > 7) return;
-    chassis.odom_xyt_set(LANE_X - e, chassis.odom_y_get(), chassis.odom_theta_get());
-    double back = std::max(5.0, std::fabs(e) * 2.0);
-    chassis.pid_odom_set({{LANE_X * 1_in, (chassis.odom_y_get() + back) * 1_in}, ez::rev, 70}, true);
-    chassis.pid_wait();
-  }
-  chassis.pid_turn_set(180_deg, 90);   // the last slant leaves it crooked
-  chassis.pid_wait();
-}
+// the matchload trip, the same every time (skills4: the old sidestep loop zigzagged for 6 s and the pocket was entered crooked):
+//   1 back to the loader's x   2 turn to face it   3 drive in, intaking (grab)   4 back out   5 turn to the goal   6 drive in and score   7 repeat
+// the only extra is align::fix() once, standing still and square at the lane: it moves the ODOM to what the wall sensors say (the left one reads the top wall, 3.75 in at the lane
+// when the robot is where LANE_X says), it does not move the robot. the straight drive into the pocket then comes from where the robot really is.
+constexpr double LANE_Y = 16.0;   // how far up the field the robot backs to before turning toward the loader
 
-// from the stop at goal A (robot facing -x) to the loader corner: reverses along the row to the lane, turns to face the loader, drives in and grabs
-void A_to_loader(double from_x, double from_y, int n) {
+void to_loader(int n) {
   lift::go_async(2.1);
-  chassis.pid_odom_set({{LANE_X * 1_in, from_y * 1_in}, ez::rev, 110}, true);
+  chassis.pid_odom_set({{LANE_X * 1_in, LANE_Y * 1_in}, ez::rev, 110}, true);   // 1 back to the loader's x
   chassis.pid_wait();
-  chassis.pid_turn_set(180_deg, 100);
-  chassis.pid_wait();   // fully settled: skills3 entered the pocket 5 deg off and caught its edge
-  lane_align();
-  chassis.pid_odom_set({{{LANE_X * 1_in, 12 * 1_in}, ez::fwd, 100},
-                        {{LANE_X * 1_in, LOADER_Y[n] * 1_in}, ez::fwd, 40}}, true);
+  chassis.pid_turn_set(180_deg, 100);                                           // 2 face the loader, fully settled
   chassis.pid_wait();
   align::fix();
+  recorder::event("lane", align::raw_mm(2), chassis.odom_x_get() * 10, chassis.odom_theta_get());   // left sensor mm (3.75 in = 95 mm), odom x, heading
+  chassis.pid_odom_set({{{LANE_X * 1_in, 10 * 1_in}, ez::fwd, 100},             // 3 in, intaking
+                        {{LANE_X * 1_in, LOADER_Y[n] * 1_in}, ez::fwd, 40}}, true);
+  chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
-  (void)from_x;
 }
 
-// from the loader corner to the stop at goal B number n
-void loader_to_B(int n) {
-  auton::lift_when(LANE_X, 10.0, B_CARRY[n], 2.0);   // the lift goes up only once the claw is out of the pocket: raised inside it, the claw caught the roof and the robot could not back out (skills3)
-  chassis.pid_odom_set({{(LANE_X - 0.5) * 1_in, 13 * 1_in}, ez::rev, 90}, true);
+void to_goal_B(int n) {
+  // the lift rises only once the claw is out of the pocket (y > 10): raised inside it, the claw catches the roof and the robot cannot back out (skills3)
+  auton::lift_when(LANE_X, 10.0, B_CARRY[n], 2.0);
+  chassis.pid_odom_set({{LANE_X * 1_in, LANE_Y * 1_in}, ez::rev, 90}, true);    // 4 back out
   chassis.pid_wait();
-  chassis.pid_turn_set({B_X[n] * 1_in, B_Y[n] * 1_in}, ez::fwd, 100);
+  chassis.pid_turn_set({B_X[n] * 1_in, B_Y[n] * 1_in}, ez::fwd, 100);           // 5 turn to the goal
   chassis.pid_wait_quick_chain();
-  double dx = B_X[n] - (LANE_X - 0.5), dy = B_Y[n] - 13, d = std::hypot(dx, dy);
+  double dx = B_X[n] - LANE_X, dy = B_Y[n] - LANE_Y, d = std::hypot(dx, dy);
   auton::lift_when(B_X[n], B_Y[n], B_OPEN[n], 8);
-  chassis.pid_odom_set({{{(B_X[n] - 8 * dx / d) * 1_in, (B_Y[n] - 8 * dy / d) * 1_in}, ez::fwd, 110},
+  chassis.pid_odom_set({{{(B_X[n] - 8 * dx / d) * 1_in, (B_Y[n] - 8 * dy / d) * 1_in}, ez::fwd, 110},   // 6 drive in and score
                         {{B_X[n] * 1_in, B_Y[n] * 1_in}, ez::fwd, 70}}, true);
   chassis.pid_wait();
-}
-
-// from the stop at goal B to the loader corner: backs out 7 in, turns to the lane, drives in and grabs
-void B_to_loader(int from, int n) {
-  lift::go_async(2.1);
-  chassis.pid_odom_set({{(B_X[from] + 3.6) * 1_in, (B_Y[from] - 6.2) * 1_in}, ez::rev, 100}, true);
-  chassis.pid_wait();
-  chassis.pid_turn_set({LANE_X * 1_in, 16 * 1_in}, ez::fwd, 100);
-  chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{LANE_X * 1_in, 16 * 1_in}, ez::fwd, 100}, true);
-  chassis.pid_wait();
-  chassis.pid_turn_set(180_deg, 100);
-  chassis.pid_wait();
-  lane_align();
-  chassis.pid_odom_set({{{LANE_X * 1_in, 12 * 1_in}, ez::fwd, 100},
-                        {{LANE_X * 1_in, LOADER_Y[n] * 1_in}, ez::fwd, 40}}, true);
-  chassis.pid_wait();
-  align::fix();
-  claw::grab(450);
-  claw::keep_closing();
 }
 }  // namespace
 
 void skills_auton() {
   align::start();
+  // skills4: every stop was ~3 in short in odom x (field north-south). the skills start sits that much further back than the one the left auton's points were made from, so the odom
+  // starts 3 in behind: every target (and the wall-anchored lane, and the goal B stops, all in this same frame) is reached 3 in further.
+  chassis.odom_xyt_set(chassis.odom_x_get() - SKILLS_X_SHIFT, chassis.odom_y_get(), chassis.odom_theta_get());
   auton::tight_stops(true);
   chassis.pid_turn_chain_constant_set(3_deg);
   auton::flip_toggles();   // waits until the toggles are the color picked in the auton list
@@ -934,14 +893,14 @@ void skills_auton() {
   claw::close();
   auton::fast_stops();
   // matchload 1 -> B1, 2 -> B2, 3 -> B3
-  A_to_loader(22.0, 16.3, 0);
-  loader_to_B(0);
+  to_loader(0);
+  to_goal_B(0);
   score_open(B_OPEN[0]);
-  B_to_loader(0, 1);
-  loader_to_B(1);
+  to_loader(1);
+  to_goal_B(1);
   score_open(B_OPEN[1]);
-  B_to_loader(1, 2);
-  loader_to_B(2);
+  to_loader(2);
+  to_goal_B(2);
   lift::move_to(B_OPEN[2], 800, 1.5);
   claw::open();   // the claw stays open from here
   // finish: back out, up the lane, along the top wall, down the middle line (claw open, lift low, as recorded)

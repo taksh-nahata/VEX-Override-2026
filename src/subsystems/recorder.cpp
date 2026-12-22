@@ -22,6 +22,11 @@ volatile bool active = false;        // recording
 volatile bool sending = false;       // printing
 volatile bool send_request = false;  // the controller asked for a print
 volatile int count = 0;              // rows stored so far
+std::uint32_t t_start = 0;            // millis() when the log began, for event times
+struct Ev { std::uint32_t t; char tag[8]; float a, b, c; };
+constexpr int MAX_EV = 120;
+Ev evs[MAX_EV];
+volatile int ev_count = 0;
 volatile unsigned long rec_id = 0;   // the Brain's clock when the recording started: tells recordings apart
 // a REPLAY is a recording the robot makes of itself while a generated auton runs (align::start() begins it, run_selected_auton() ends it). it is
 // stored and printed like a recording (tap the brain screen), marked as a replay, and path_to_auton.py compares it with the code it came from:
@@ -100,6 +105,12 @@ void send() {
       total += print_row(id, i, rows[i]);
       pros::delay(LINE_GAP_MS);
     }
+    for (int e = 0; e < ev_count; e++) {
+      char line[96];
+      int len = std::snprintf(line, sizeof line, "V,%lu,%lu,%s,%ld,%ld,%ld", id, static_cast<unsigned long>(evs[e].t), evs[e].tag, std::lround(evs[e].a * 100), std::lround(evs[e].b * 100), std::lround(evs[e].c * 100));
+      std::printf("%s*%04X\n", line, fletcher16(line, len));
+      pros::delay(LINE_GAP_MS);
+    }
     std::printf("REC_END,%lu,%d,%u\n", id, n, total & 0xFFFF);
     pros::delay(300);
   }
@@ -137,6 +148,12 @@ void sd_write(bool final) {
   for (; sd_done < n; sd_done++) {
     int len = format_row(line, rec_id, sd_done, rows[sd_done]);
     std::fprintf(sd, "%s*%04X\n", line, fletcher16(line, len));
+  }
+  if (final) {   // the diagnostic events go last
+    for (int e = 0; e < ev_count; e++) {
+      int len = std::snprintf(line, sizeof line, "V,%lu,%lu,%s,%ld,%ld,%ld", rec_id, static_cast<unsigned long>(evs[e].t), evs[e].tag, std::lround(evs[e].a * 100), std::lround(evs[e].b * 100), std::lround(evs[e].c * 100));
+      std::fprintf(sd, "%s*%04X\n", line, fletcher16(line, len));
+    }
   }
   std::fflush(sd);
   if (final) { std::fclose(sd); sd = nullptr; }
@@ -184,6 +201,8 @@ void initialize() {
         }
         if (!is_replay) mark_at = now + AUTO_MARK_MS;   // the start reading takes itself: you press R1 + R2 and step back. DOWN takes another one (a person standing there when this one is taken is why DOWN exists)
         t0 = now;
+        t_start = now;
+        ev_count = 0;
         rec_id = now;
         next = now;
         count = 0;
@@ -234,6 +253,14 @@ void replay_begin() {
   if (!replay_skipped) want_replay = true;
 }
 void replay_end() { want_replay = false; }
+void event(const char* tag, double a, double b, double c) {
+  if (!active || ev_count >= MAX_EV) return;
+  Ev& e = evs[ev_count];
+  e.t = pros::millis() - t_start;
+  std::snprintf(e.tag, sizeof e.tag, "%s", tag);
+  e.a = static_cast<float>(a); e.b = static_cast<float>(b); e.c = static_cast<float>(c);
+  ev_count = ev_count + 1;
+}
 bool replaying() { return active && is_replay; }
 bool replay_not_logged() { return replay_skipped; }
 void resend() { send_request = true; }

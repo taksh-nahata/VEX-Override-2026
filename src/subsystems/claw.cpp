@@ -2,6 +2,7 @@
 #include "globals.hpp"
 #include "subsystems/claw.hpp"
 #include "subsystems/lift.hpp"
+#include "subsystems/recorder.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -104,6 +105,7 @@ void close() {
 }
 
 void open() {
+  recorder::event("open", lift::claw_distance_in(), is_closed ? 1 : 0);   // lift height it opens at, and whether it was closed (holding something)
   want_close = false;
   open_ms = std::min(OPEN_MS_MAX, OPEN_MS_BASE + static_cast<int>(OPEN_MS_PER_IN * std::clamp(lift::claw_distance_in(), 0.0, 30.0)));   // higher lift = stays open longer
   motor.set_brake_mode(pros::E_MOTOR_BRAKE_COAST);  // opening: coast
@@ -134,6 +136,7 @@ bool grab(int timeout_ms) {
     if (grip_stop) keep_closing();
     else { motor.set_brake_mode(pros::E_MOTOR_BRAKE_COAST); state = IDLE; }
   }
+  recorder::event("grab", grip_stop, peak, pros::millis() - t0);   // gripped?, peak mA, ms it took
   return grip_stop;
 }
 

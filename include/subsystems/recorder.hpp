@@ -12,6 +12,7 @@ bool replay_not_logged();   // the last auton run could not be logged (a recordi
 void mark();         // DOWN while recording: 1 s later (so you can step away) the wall sensors are logged for half a second. stand clear and keep the robot still
 bool mark_taken();   // true once after a mark's reading is finished (the controller buzzes)
 bool recording();    // recording right now
+void event(const char* tag, double a = 0, double b = 0, double c = 0);   // a diagnostic note in the replay log: V,<id>,<ms>,<tag>,<a>,<b>,<c> (x100), after the rows. ignored when nothing is logging
 bool busy();         // printing over USB (started by tapping the brain screen)
 int rows_stored();   // rows recorded so far (20 per second)
 bool pending();      // a recording is running, or stopped and not printed yet (the Brain screen shows the field map for that)

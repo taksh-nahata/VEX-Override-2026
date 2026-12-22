@@ -333,11 +333,13 @@ bool fix() {
   double rms;
   if (!any || !solve_start(r, prior, got, rms)) {
     std::printf("FIX,%lu,none\n", static_cast<unsigned long>(pros::millis()));
+    recorder::event("fix", 0, 0, 0);
     return false;
   }
   double dfx = got.x - prior.x, dfy = got.y - prior.y;
   if (std::hypot(dfx, dfy) > FIX_MAX_IN) {
     std::printf("FIX,%lu,rejected,%.2f,%.2f\n", static_cast<unsigned long>(pros::millis()), dfx, dfy);   // more likely a goal or a robot in front of the wall than the odom being that far off
+    recorder::event("fixrej", dfx, dfy, 0);
     return false;
   }
   double since = std::hypot(x - fix_x, y - fix_y);
@@ -347,6 +349,7 @@ bool fix() {
   fix_x = chassis.odom_x_get();
   fix_y = chassis.odom_y_get();
   std::printf("FIX,%lu,%.2f,%.2f,gain %.2f\n", static_cast<unsigned long>(pros::millis()), dfx, dfy, g);
+  recorder::event("fix", dfx, dfy, g);   // wanted correction x, y (field in), gain applied
   return true;
 }
 
