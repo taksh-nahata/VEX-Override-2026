@@ -781,6 +781,8 @@ constexpr double P1_X = 4.0;      // pickup 1 and score 2 further up the field
 constexpr double B_X_ADD = 3.5;   // goal B stops further up the field
 constexpr double B_Y_ADD = 0.25;   // goal B stops further across (odom x, toward the top wall)
 constexpr double TOGGLE_X = 57.0, TOGGLE_Y = 63.0;   // odom (after the shift) of the robot against the top-wall toggle; skills2 by hand: x 59.2 unshifted = 56.2, y 63.7
+constexpr double LOADER_BACK_IN = 2.0;   // first short back-out of the loader (in), then a pause, then the rest
+constexpr int LOADER_PAUSE_MS = 300;
 constexpr double LANE_X = 52.0;                                     // the lane to the loader corner, odom x: field y 58.4 (3.75 in from the top wall, sensor 8 in from the center) minus the start y 8.4, same start as tenth_auton
 constexpr double LOADER_Y[3] = {0.2, 1.4, 3.2};                     // how deep the claw goes for loader pickup 1..3 (it sits deeper in the first ones)
 // goal B stops from the field CAD, not the hand-pushed recording (its first two stops were 7 and 3 in short of the goal): the claw tip 7.06 in from the goal center, which is how far the
@@ -836,7 +838,11 @@ void to_loader(int n) {
 void to_goal_B(int n) {
   // the lift rises only once the claw is out of the pocket (y > 10): raised inside it, the claw catches the roof and the robot cannot back out (skills3)
   auton::lift_when(LANE_X, 10.0, B_CARRY[n], 2.0);
-  chassis.pid_odom_set({{LANE_X * 1_in, LANE_Y * 1_in}, ez::rev, 90}, true);    // 4 back out
+  // 4 back out in two steps: 2 in, a 0.3 s pause so the pin / cup can settle into the claw, then the rest of the way
+  chassis.pid_odom_set({{LANE_X * 1_in, (chassis.odom_y_get() + LOADER_BACK_IN) * 1_in}, ez::rev, 60}, true);
+  chassis.pid_wait();
+  pros::delay(LOADER_PAUSE_MS);
+  chassis.pid_odom_set({{LANE_X * 1_in, LANE_Y * 1_in}, ez::rev, 90}, true);
   chassis.pid_wait();
   chassis.pid_turn_set({B_X[n] * 1_in, B_Y[n] * 1_in}, ez::fwd, 100);           // 5 turn to the goal
   chassis.pid_wait_quick_chain();
