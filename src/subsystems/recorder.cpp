@@ -49,12 +49,17 @@ unsigned fletcher16(const char* s, int len) {
   return (b << 8) | a;
 }
 
+int format_row(char* line, unsigned long id, int i, const Row& r) {   // the row as a line without its checksum; returns the length
+  int len = std::snprintf(line, 128, "D,%lu,%d,%lu,%ld,%ld,%ld,%ld,%d", id, i, static_cast<unsigned long>(r.t), std::lround(r.x * 10),
+                          std::lround(r.y * 10), std::lround(r.th * 10), std::lround(r.lift * 100), r.claw);
+  for (int k = 0; k < ALIGN_N && len < 120; k++) len += std::snprintf(line + len, 128 - len, ",%d", r.d[k]);
+  if (len >= 128) len = 127;
+  return len;
+}
+
 unsigned print_row(unsigned long id, int i, const Row& r) {   // prints one row, returns its checksum
   char line[128];
-  int len = std::snprintf(line, sizeof line, "D,%lu,%d,%lu,%ld,%ld,%ld,%ld,%d", id, i, static_cast<unsigned long>(r.t), std::lround(r.x * 10),
-                          std::lround(r.y * 10), std::lround(r.th * 10), std::lround(r.lift * 100), r.claw);
-  for (int k = 0; k < ALIGN_N && len < static_cast<int>(sizeof line) - 8; k++) len += std::snprintf(line + len, sizeof line - len, ",%d", r.d[k]);
-  if (len >= static_cast<int>(sizeof line)) len = sizeof line - 1;
+  int len = format_row(line, id, i, r);
   unsigned cs = fletcher16(line, len);
   std::printf("%s*%04X\n", line, cs);
   return cs;
@@ -106,6 +111,30 @@ void send() {
 // four normally, the last three with blocking writes (the Brain waits for the link instead of dropping data). run  python tools/path_to_auton.py
 // --linktest rec.csv  on the capture: it shows how many rows of each speed arrived, and which is the fastest that lost nothing.
 // the id of each print is its gap in ms (+1000 for blocking writes).
+// SD BACKUP: while a recording runs, the rows are appended to /usd/rec_<id>.csv every 2 s (same lines as the USB print, same checksums). if the Brain is switched off or the program
+// stopped in the middle of a recording, everything up to the last 2 s is on the card: take the card out and run  python tools/path_to_auton.py rec_<id>.csv name --force
+FILE* sd = nullptr;
+int sd_done = 0;
+void sd_write(bool final) {
+  if (!pros::usd::is_installed()) return;
+  if (!sd) {
+    char name[40];
+    std::snprintf(name, sizeof name, "/usd/rec_%lu.csv", rec_id);
+    sd = std::fopen(name, "w");
+    if (!sd) return;
+    std::fprintf(sd, "REC_BEGIN,%lu,0\n", rec_id);
+    sd_done = 0;
+  }
+  int n = count;
+  char line[128];
+  for (; sd_done < n; sd_done++) {
+    int len = format_row(line, rec_id, sd_done, rows[sd_done]);
+    std::fprintf(sd, "%s*%04X\n", line, fletcher16(line, len));
+  }
+  std::fflush(sd);
+  if (final) { std::fclose(sd); sd = nullptr; }
+}
+
 void link_test() {
   sending = true;
   const int gaps[] = {25, 12, 6, 3, 6, 3, 1};
@@ -158,7 +187,7 @@ void initialize() {
           want = false;
           want_replay = false;
           unsent = !is_replay && count > 0;   // a replay log is only the latest run, the next one may overwrite it. a recording may not be lost
-          if (!is_replay) align::snap_end();
+          if (!is_replay) { align::snap_end(); sd_write(true); }
           active = false;
         } else if (now >= next) {
           const char* st = claw::state_name();   // closing / closed / holding = 1, opening / open = 0
@@ -171,6 +200,7 @@ void initialize() {
                      closed | (toggles::spinning() << 1) | ((closed && claw::gripped()) << 2) | (marking << 3) | (lift::is_homing() << 4) | (static_cast<int>(std::lround(lift::target() * 2)) << 5)};   // bit 0 = claw closed, bit 1 = a toggle is spinning, bit 2 = the claw closed ON something (its current spiked), bit 3 = a deliberate sensor reading (mark)
           for (int k = 0; k < ALIGN_N; k++) rows[c].d[k] = is_replay || marking ? static_cast<short>(align::raw_mm(k)) : -1;
           count = c + 1;
+          if (!is_replay && count % 40 == 0) sd_write(false);
           next += SAMPLE_MS;
           if (static_cast<int>(now - next) > 4 * SAMPLE_MS) next = now + SAMPLE_MS;   // fell far behind: don't try to catch up with a burst
         }
