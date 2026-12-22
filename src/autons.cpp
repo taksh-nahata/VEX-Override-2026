@@ -902,10 +902,10 @@ void skills_auton() {
   chassis.pid_odom_set({{17.9_in, 34.0_in}, ez::rev, 90}, true);
   chassis.pid_wait();
   lift::go_async(2.1);
-  chassis.pid_turn_set({36.9_in, 22.2_in}, ez::fwd, 100);   // P2 was 3 in short in y in skills3 (video): 13.5 -> 16.5
+  chassis.pid_turn_set({39.9_in, 19.2_in}, ez::fwd, 100);   // P2 needed 3 in more FIELD y (north) in skills3 (video) = odom x + 3
   chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{{36.9_in, 22.2_in}, ez::fwd, 110},
-                        {{42.6_in, 16.5_in}, ez::fwd, 35}}, true);
+  chassis.pid_odom_set({{{39.9_in, 19.2_in}, ez::fwd, 110},
+                        {{45.6_in, 13.5_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
