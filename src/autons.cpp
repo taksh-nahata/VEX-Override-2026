@@ -777,11 +777,14 @@ void eleventh_auton() {
 namespace {
 constexpr double SKILLS_X_SHIFT = 3.0;
 // tuning, in inches, in the odom frame (X = up the field = odom y, Y = across = odom x). skills7 feedback: pickup 1 and score 2 were too short in X, goal B stops needed more X
-constexpr double P1_X = 4.0;      // pickup 1 and score 2 further up the field
+constexpr double P1_X = 6.0;
+constexpr double P2_X = 2.0;      // pickup 2 further up the field      // pickup 1 and score 2 further up the field
 constexpr double B_X_ADD = 2.5;   // goal B stops further up the field
-constexpr double TOGGLE_X = 57.0, TOGGLE_Y = 63.0;   // odom (after the shift) of the robot against the top-wall toggle; skills2 by hand: x 59.2 unshifted = 56.2, y 63.7
+constexpr double TOGGLE_X = 57.0, TOGGLE_Y = 65.5;   // odom (after the shift) of the robot against the top-wall toggle; skills2 by hand: x 59.2 unshifted = 56.2, y 63.7
 constexpr double LANE_X = 50.0;                                     // the lane to the loader corner, odom x: field y 58.4 (3.75 in from the top wall, sensor 8 in from the center) minus the start y 8.4, same start as tenth_auton
-constexpr double LOADER_Y[3] = {0.2, 1.4, 3.2};                     // how deep the claw goes for loader pickup 1..3 (it sits deeper in the first ones)
+constexpr double WALL_IN = 3.75, WALL_TOL_IN = 0.5;   // left sensor to the top wall at the loader lane
+constexpr double LOADER_X_ADD = 2.0;   // skills8: every matchload pickup 2 in further up the field
+constexpr double LOADER_Y[3] = {0.2 + LOADER_X_ADD, 1.4 + LOADER_X_ADD, 3.2 + LOADER_X_ADD};                     // how deep the claw goes for loader pickup 1..3 (it sits deeper in the first ones)
 // goal B stops from the field CAD, not the hand-pushed recording (its first two stops were 7 and 3 in short of the goal): the claw tip 7.06 in from the goal center, which is how far the
 // left auton stops from goal A (verified), along the line from the lane to the goal: goal B (23.32, 46.64) -> field (29.75, 49.55) -> odom (41.15, 32.65). all three the same
 constexpr double B_X[3] = {41.15, 41.15, 41.15}, B_Y[3] = {32.65 + B_X_ADD, 32.65 + B_X_ADD, 32.65 + B_X_ADD};
@@ -808,6 +811,25 @@ void score_open(double height) {
 // when the robot is where LANE_X says), it does not move the robot. the straight drive into the pocket then comes from where the robot really is.
 constexpr double LANE_Y = 16.0;   // how far up the field the robot backs to before turning toward the loader
 
+// left distance sensor (port 19) to the top wall, inches, median of 5. -1 if it sees nothing sensible
+double lane_gap_in() {
+  int r[5];
+  for (int k = 0; k < 5; k++) { r[k] = align::raw_mm(2); pros::delay(25); }
+  std::sort(r, r + 5);
+  return (r[2] > 0 && r[2] < 300) ? r[2] / 25.4 : -1;
+}
+
+// sideways correction, because the robot cannot strafe: turn 25 deg to the side, back up d, turn square again. the shift is d * sin(25 deg)
+void lane_nudge(double e_in) {   // e_in > 0: too far from the wall
+  const double A = 25.0;
+  chassis.pid_turn_set((180.0 + (e_in > 0 ? A : -A)) * 1_deg, 100);
+  chassis.pid_wait();
+  chassis.pid_drive_set(-std::fabs(e_in) / std::sin(A * M_PI / 180.0) * 1_in, 90);
+  chassis.pid_wait();
+  chassis.pid_turn_set(180_deg, 100);
+  chassis.pid_wait();
+}
+
 void to_loader(int n) {
   lift::go_async(2.1);
   chassis.pid_odom_set({{LANE_X * 1_in, LANE_Y * 1_in}, ez::rev, 110}, true);   // 1 back to the loader's x
@@ -818,8 +840,15 @@ void to_loader(int n) {
     chassis.pid_turn_set(180_deg, 90);
     chassis.pid_wait();
   }
-  align::fix();
-  recorder::event("lane", align::raw_mm(2), chassis.odom_x_get() * 10, chassis.odom_theta_get());   // left sensor mm (3.75 in = 95 mm), odom x, heading
+  // 3.75 in from the top wall, measured: skills8 arrived 5.1 / 6.1 / 6.8 in (the floor tilts and the odom cannot feel the sideways slide). one correction, then it is logged again
+  double gap = lane_gap_in(), gap2 = -1;
+  if (gap > 0 && std::fabs(gap - WALL_IN) > WALL_TOL_IN && std::fabs(gap - WALL_IN) < 6.0) {
+    lane_nudge(gap - WALL_IN);
+    gap2 = lane_gap_in();
+    gap = gap2 > 0 ? gap2 : gap;
+  }
+  if (gap > 0) chassis.odom_xyt_set(LANE_X - (gap - WALL_IN), chassis.odom_y_get(), chassis.odom_theta_get());   // odom now agrees with the wall
+  recorder::event("lane", gap * 25.4, gap2 * 25.4, chassis.odom_theta_get());   // left sensor mm after the correction (3.75 in = 95 mm), the second reading (-25 = no correction), heading
   chassis.pid_odom_set({{{LANE_X * 1_in, 10 * 1_in}, ez::fwd, 100},             // 3 in, intaking
                         {{LANE_X * 1_in, LOADER_Y[n] * 1_in}, ez::fwd, 40}}, true);
   chassis.pid_wait();
@@ -885,14 +914,14 @@ void skills_auton() {
   chassis.pid_odom_set({{14.8_in, 40.5_in}, ez::rev, 90}, true);
   chassis.pid_wait();
   auton::lift_when(14.8, 41.2, 2);
-  chassis.pid_turn_set({31.1_in, 23.5_in}, ez::fwd, 100);
+  chassis.pid_turn_set({31.1_in, (23.5 + P2_X) * 1_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{{31.1_in, 23.5_in}, ez::fwd, 110},
-                        {{36.5_in, 17.7_in}, ez::fwd, 35}}, true);
+  chassis.pid_odom_set({{{31.1_in, (23.5 + P2_X) * 1_in}, ez::fwd, 110},
+                        {{36.5_in, (17.7 + P2_X) * 1_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
-  auton::lift_when(36.5, 17.6, 23.9, 5.0);   // radius 5: a pickup that stops 3 in short must still fire it (skills7: it never fired, then went off while driving to the loader and the lift went to max)
+  auton::lift_when(36.5, 17.6 + P2_X, 23.9, 5.0);   // radius 5: a pickup that stops 3 in short must still fire it (skills7: it never fired, then went off while driving to the loader and the lift went to max)
   chassis.pid_turn_set({21.97_in, 16.28_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
   auton::lift_when(24.5, 16.5, 15);
@@ -928,10 +957,11 @@ void skills_auton() {
   chassis.pid_wait();
   chassis.pid_turn_set(270_deg, 100);   // -90: the back (the toggle motors) square to the wall
   chassis.pid_wait();
-  chassis.pid_odom_set({{TOGGLE_X * 1_in, TOGGLE_Y * 1_in}, ez::rev, 50}, true);   // straight back into the wall: TOGGLE_X is a little past it, the wall stops it. skills6 stopped at 54, short, and skewed to 258
+  chassis.pid_drive_set(-(TOGGLE_X - chassis.odom_x_get()) * 1_in, 60);   // straight back with the heading held at 270 (skills8: driving to a point steered it to 262). the wall stops it
   chassis.pid_wait();
   recorder::event("toggle", align::raw_mm(0), chassis.odom_x_get() * 10, chassis.odom_theta_get());   // back sensor mm, odom x, heading when the flip starts
   auton::flip_toggles(2500);   // to the alliance color (red): runs until the color sensor sees it
+  recorder::event("togcol", toggles::hue_left(), toggles::hue_right(), toggles::prox_left() * 1000.0 + toggles::prox_right());   // what the color sensors saw: hue left, hue right, prox left*1000 + right (red = hue under 20 or over 345, prox over 100)
   chassis.pid_odom_set({{8.3_in, 62.0_in}, ez::fwd, 90}, true);
   chassis.pid_wait();
 }
