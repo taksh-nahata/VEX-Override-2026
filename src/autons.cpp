@@ -1,4 +1,5 @@
 ﻿#include "main.h"
+#include <algorithm>
 
 void default_constants() {
   chassis.pid_drive_constants_set(35.0, 0.0, 200.0);        // kD was 302.6 (auto tuned, 0.7 s to settle, no overshoot): 12-12 test, the move slowed for the last 14 in and crept. 200 brakes later. if it overshoots go back up
@@ -785,6 +786,28 @@ void score_open(double height) {
   claw::close();   // closes once the open is done, while it backs away
 }
 
+// the pocket needs the robot 3.75 in from the top wall: the left distance sensor (port 19, 8 in left of the robot's center) reads that. at the lane start, facing the loader, it
+// measures how far off the robot is (skills3: 8.5 in at the first two pickups, the odom had drifted ~5 in), moves the odom to the truth and steps over: turn toward the right
+// spot, drive, turn straight again. nothing happens when it is within 0.8 in, or when the reading is not the wall.
+constexpr double WALL_IN = 3.75;
+void lane_align() {
+  double h = std::fmod(chassis.odom_theta_get(), 360.0);
+  if (h < 0) h += 360;
+  if (std::fabs(h - 180) > 4) return;   // not square to the wall
+  int mm[5];
+  for (int k = 0; k < 5; k++) { mm[k] = align::raw_mm(2); pros::delay(12); }
+  std::sort(mm, mm + 5);
+  if (mm[2] <= 0 || mm[2] > 300) return;   // sees nothing (or something far): leave it
+  double e = mm[2] / 25.4 - WALL_IN;
+  if (std::fabs(e) < 0.8 || std::fabs(e) > 7) return;
+  chassis.odom_xyt_set(LANE_X - e, chassis.odom_y_get(), chassis.odom_theta_get());
+  double side = std::fabs(e), ahead = std::max(4.0, side * 1.4);   // about 35 deg
+  chassis.pid_odom_set({{LANE_X * 1_in, (chassis.odom_y_get() - ahead) * 1_in}, ez::fwd, 70}, true);
+  chassis.pid_wait();
+  chassis.pid_turn_set(180_deg, 100);
+  chassis.pid_wait();
+}
+
 // from the stop at goal A (robot facing -x) to the loader corner: reverses along the row to the lane, turns to face the loader, drives in and grabs
 void A_to_loader(double from_x, double from_y, int n) {
   lift::go_async(2.1);
@@ -792,6 +815,7 @@ void A_to_loader(double from_x, double from_y, int n) {
   chassis.pid_wait();
   chassis.pid_turn_set(180_deg, 100);
   chassis.pid_wait();   // fully settled: skills3 entered the pocket 5 deg off and caught its edge
+  lane_align();
   chassis.pid_odom_set({{{LANE_X * 1_in, 12 * 1_in}, ez::fwd, 100},
                         {{LANE_X * 1_in, LOADER_Y[n] * 1_in}, ez::fwd, 40}}, true);
   chassis.pid_wait();
@@ -820,9 +844,14 @@ void B_to_loader(int from, int n) {
   lift::go_async(2.1);
   chassis.pid_odom_set({{(B_X[from] + 3.6) * 1_in, (B_Y[from] - 6.2) * 1_in}, ez::rev, 100}, true);
   chassis.pid_wait();
-  chassis.pid_turn_set({LANE_X * 1_in, 13 * 1_in}, ez::fwd, 100);
+  chassis.pid_turn_set({LANE_X * 1_in, 16 * 1_in}, ez::fwd, 100);
+  chassis.pid_wait_quick_chain();
+  chassis.pid_odom_set({{LANE_X * 1_in, 16 * 1_in}, ez::fwd, 100}, true);
   chassis.pid_wait();
-  chassis.pid_odom_set({{{LANE_X * 1_in, 13 * 1_in}, ez::fwd, 100},
+  chassis.pid_turn_set(180_deg, 100);
+  chassis.pid_wait();
+  lane_align();
+  chassis.pid_odom_set({{{LANE_X * 1_in, 12 * 1_in}, ez::fwd, 100},
                         {{LANE_X * 1_in, LOADER_Y[n] * 1_in}, ez::fwd, 40}}, true);
   chassis.pid_wait();
   align::fix();
@@ -873,10 +902,10 @@ void skills_auton() {
   chassis.pid_odom_set({{17.9_in, 34.0_in}, ez::rev, 90}, true);
   chassis.pid_wait();
   lift::go_async(2.1);
-  chassis.pid_turn_set({36.9_in, 19.2_in}, ez::fwd, 100);
+  chassis.pid_turn_set({36.9_in, 22.2_in}, ez::fwd, 100);   // P2 was 3 in short in y in skills3 (video): 13.5 -> 16.5
   chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{{36.9_in, 19.2_in}, ez::fwd, 110},
-                        {{42.6_in, 13.5_in}, ez::fwd, 35}}, true);
+  chassis.pid_odom_set({{{36.9_in, 22.2_in}, ez::fwd, 110},
+                        {{42.6_in, 16.5_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
