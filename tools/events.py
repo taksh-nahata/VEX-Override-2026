@@ -14,5 +14,5 @@ for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
     t, tag, a, b, c = int(f[2]) / 1000, f[3], *(int(v) / 100 for v in f[4:7])
     note = {"grab": f"{'GRIPPED' if a else 'MISSED '} peak {b:.0f} mA, waited {c:.0f} ms", "open": f"at {a:.1f} in, {'holding' if b else 'EMPTY'}",
             "liftto": f"wanted {a:.1f}, got {b:.1f}, {c:.0f} ms", "fix": f"dx {a:+.2f} dy {b:+.2f} gain {c:.2f}", "fixrej": f"dx {a:+.2f} dy {b:+.2f}",
-            "build": f"compiled on day {a:.0f} at {int(b/100):04d} (hhmm)", "toggle": f"back sensor {a:.0f} mm, odom x {b/10:.1f}, heading {c:.0f}", "lane": f"left {a:.0f} mm = {a / 25.4:.2f} in from the wall (want 3.75), odom x {b / 10:.1f}, heading {c:.0f}"}.get(tag, f"{a} {b} {c}")
+            "tilt": f"pitch {a:+.1f} deg (nose up), roll {b:+.1f} deg (right side down)", "build": f"compiled on day {a:.0f} at {int(b/100):04d} (hhmm)", "toggle": f"back sensor {a:.0f} mm, odom x {b/10:.1f}, heading {c:.0f}", "lane": f"left {a:.0f} mm = {a / 25.4:.2f} in from the wall (want 3.75), odom x {b / 10:.1f}, heading {c:.0f}"}.get(tag, f"{a} {b} {c}")
     print(f"{t:6.2f} s  {tag:7} {note}")
