@@ -196,7 +196,7 @@ def load(path):
         if rid in (3, 6, 12, 25, 1001, 1003, 1006) and expect.get(rid) == 200:   # the one-time link test: 200 made-up rows, ids are its print speeds. not a recording
             continue
         got, n = groups[rid], expect.get(rid)
-        n = n if n is not None else max(got) + 1
+        n = n if n else max(got) + 1   # a card file starts with REC_BEGIN,id,0: the count is not known yet
         missing = [i for i in range(n) if i not in got]
         print(f"// recording {rid}: {len(got)} of {n} rows arrived" + (f", {len(missing)} missing" if missing else ""))
         if not missing and rid in totals:

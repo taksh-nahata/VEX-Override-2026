@@ -123,6 +123,13 @@ void sd_write(bool final) {
     sd = std::fopen(name, "w");
     if (!sd) return;
     std::fprintf(sd, "REC_BEGIN,%lu,0\n", rec_id);
+    char l[128];   // the same sensor-places and kind lines the USB print has, so a card file converts like a capture
+    int m = std::snprintf(l, sizeof l, "S,%lu", rec_id);
+    for (int k = 0; k < ALIGN_N; k++)
+      m += std::snprintf(l + m, sizeof l - m, ",%ld,%ld,%ld", std::lround(ALIGN_SENSORS[k].x * 10), std::lround(ALIGN_SENSORS[k].y * 10), std::lround(ALIGN_SENSORS[k].deg * 10));
+    std::fprintf(sd, "%s*%04X\n", l, fletcher16(l, m));
+    m = std::snprintf(l, sizeof l, "K,%lu,%d", rec_id, is_replay ? 1 : 0);
+    std::fprintf(sd, "%s*%04X\n", l, fletcher16(l, m));
     sd_done = 0;
   }
   int n = count;
@@ -187,7 +194,8 @@ void initialize() {
           want = false;
           want_replay = false;
           unsent = !is_replay && count > 0;   // a replay log is only the latest run, the next one may overwrite it. a recording may not be lost
-          if (!is_replay) { align::snap_end(); sd_write(true); }
+          if (!is_replay) align::snap_end();
+          sd_write(true);   // a replay is written once, at the end (never during the run: a card write could stall the drive)
           active = false;
         } else if (now >= next) {
           const char* st = claw::state_name();   // closing / closed / holding = 1, opening / open = 0
