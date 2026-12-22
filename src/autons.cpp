@@ -799,11 +799,12 @@ constexpr double LIFT_CLEAR = 3.5;
 void score_open(double height) {
   lift::move_to(height, 800, 1.5);
   claw::release();                                   // 1 open and wait until it is open: the pin is out of the claw
+  claw::hold_open();                                 // and keep it pushed open (the claw only closes again at the claw::close() line the caller has)
   // 2 lift the OPEN claw up and off the pin (skills6: closing first took the pin back out with it). the first move only gets within 1.5 in of the height (skills9: it was already at 5.7
   // for 4.2), so raising to height + 3.5 within 1 in was a rise of ~1 in. the rise is measured from where the claw really is: at least 3 in, and it waits until it is there
   double up = std::max(height + LIFT_CLEAR, lift::claw_distance_in() + 3.0);
   lift::move_to(up, 1500, 0.5);
-  // the claw stays open (idle) from here: the caller backs out first and closes it once it is clear of the goal
+  // the claw stays open from here: the caller backs out first and closes it (claw::close()) once it is clear of the goal
 }
 
 // the matchload trip, the same every time (skills4: the old sidestep loop zigzagged for 6 s and the pocket was entered crooked):
@@ -875,12 +876,12 @@ void skills_auton() {
   chassis.pid_turn_set(44_deg, 100);
   chassis.pid_wait_quick_chain();
   auton::lift_when(-3.6, 17.5, 2);
-  chassis.pid_odom_set({{{11.8_in, (30.9 + P1_X) * 1_in}, ez::fwd, 100},
-                        {{15.8_in, (37.1 + P1_X) * 1_in}, ez::fwd, 35}}, true);
+  chassis.pid_odom_set({{{11.3_in, (30.9 + P1_X) * 1_in}, ez::fwd, 100},
+                        {{15.3_in, (37.1 + P1_X) * 1_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
-  chassis.pid_turn_set({15.34_in, (22.78 + P1_X) * 1_in}, ez::fwd, 100);
+  chassis.pid_turn_set({14.34_in, (22.78 + P1_X) * 1_in}, ez::fwd, 100);
   lift::go_async(14.2);
   chassis.pid_wait_quick_chain();
   auton::lift_when(14.1, 25.3 + P1_X, 5.4);

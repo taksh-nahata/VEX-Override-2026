@@ -15,6 +15,7 @@ namespace claw {
 // the numbers are a first guess, watch "claw mA" on the brain screen and tune them on the robot
 constexpr int CLOSE_MV = 12000;       // millivolts, positive = clockwise = closing
 constexpr int OPEN_MV = -12000;
+constexpr int OPEN_HOLD_MV = -3000;   // gentle push that keeps it open (hold_open)
 constexpr int HOLD_MV = 12000;        // after a grip the claw keeps this on until the next claw action. lower it if the motor gets hot
 constexpr int OPEN_MS_BASE = 1000;    // how long it spins backward with the lift at the bottom, long enough to fully let go
 constexpr int OPEN_MS_PER_IN = 50;    // plus this much per inch of lift height: a pin or cup dropped from higher up takes longer to fall out
@@ -26,7 +27,7 @@ constexpr int STEADY_LOOPS = 100;     // it stops and holds once the current has
                                       // takes one away, it doesn't reset
 constexpr int MAX_AFTER_MS = 3000;    // or this long after it first reached HOLD_MA, even if the current wasn't steady
 
-enum State { IDLE, CLOSING, OPENING, HOLDING };
+enum State { IDLE, CLOSING, OPENING, HOLDING, HOLD_OPEN };
 
 pros::Motor motor(PORT_CLAW, pros::v5::MotorGears::green, pros::v5::MotorUnits::degrees);
 volatile State state = IDLE;
@@ -82,6 +83,8 @@ void initialize() {
         }
       } else if (s == HOLDING) {
         motor.move_voltage(hold_mv);   // keeps pulling in until the next claw action
+      } else if (s == HOLD_OPEN) {
+        motor.move_voltage(OPEN_HOLD_MV);   // stays open until the next claw action
       } else {
         motor.move_voltage(0);
       }
@@ -111,6 +114,13 @@ void open() {
   motor.set_brake_mode(pros::E_MOTOR_BRAKE_COAST);  // opening: coast
   started = pros::millis();
   state = OPENING;
+  is_closed = false;
+}
+
+void hold_open() {
+  want_close = false;
+  motor.set_brake_mode(pros::E_MOTOR_BRAKE_COAST);
+  state = HOLD_OPEN;
   is_closed = false;
 }
 

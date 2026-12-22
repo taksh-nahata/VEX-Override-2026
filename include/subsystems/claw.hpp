@@ -16,6 +16,7 @@ bool closed();  // closed and finished gripping
 // for autons, these wait until they are done
 bool grab(int timeout_ms = 4000);  // pulls in until it stalls on something, or this long at most (then it carries on, the ratchet already has it). true if it gripped
 void release();                    // opens long enough to let go
+void hold_open();                  // after an open: keeps the claw pushed open (gently) until the next claw action (close, open, grab, release, stop)
 void stop();                       // drops whatever it was doing and lets the motor go (the abort button)
 
 // for the brain screen
