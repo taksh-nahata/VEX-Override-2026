@@ -851,7 +851,7 @@ void skills_auton() {
   auton::flip_toggles();   // waits until the toggles are the color picked in the auton list
   claw::grab(50);
   claw::keep_closing();
-  auton::lift_when(0, 0, 9.5);
+  lift::go_async(9.5);   // raises the lift right away. (lift_when(0, 0, 9.5) waited for the robot to be within 2 in of odom 0,0, and the start pose measured 2.1 in away sometimes: it then only fired from its 6 s timeout)
   // the first three scores are the left 3-pin auton (tenth_auton), point for point: goal A, pin 2 (23,23), goal A, pin 3 (47,47), goal A from the north.
   // skills2 was hand pushed and its pin pickups were 5-8 in off the pins (skills3 missed pin 2), so the verified points are used instead.
   chassis.pid_odom_set({{-0.1_in, 16_in}, ez::fwd, 90}, true);
