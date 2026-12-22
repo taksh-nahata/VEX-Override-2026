@@ -776,6 +776,7 @@ void eleventh_auton() {
 // after the last score it drives up the lane, along the top wall and down the middle line, claw open and low, as recorded.
 namespace {
 constexpr double SKILLS_X_SHIFT = 3.0;
+constexpr double TOGGLE_X = 57.0, TOGGLE_Y = 63.0;   // odom (after the shift) of the robot against the top-wall toggle; skills2 by hand: x 59.2 unshifted = 56.2, y 63.7
 constexpr double LANE_X = 50.0;                                     // the lane to the loader corner, odom x: field y 58.4 (3.75 in from the top wall, sensor 8 in from the center) minus the start y 8.4, same start as tenth_auton
 constexpr double LOADER_Y[3] = {0.2, 1.4, 3.2};                     // how deep the claw goes for loader pickup 1..3 (it sits deeper in the first ones)
 // goal B stops from the field CAD, not the hand-pushed recording (its first two stops were 7 and 3 in short of the goal): the claw tip 7.06 in from the goal center, which is how far the
@@ -787,9 +788,9 @@ constexpr double B_OPEN[3] = {4.1, 5.2, 13.0}, B_CARRY[3] = {16.4, 17.2, 19.1};
 constexpr double LIFT_CLEAR = 3.5;
 void score_open(double height) {
   lift::move_to(height, 800, 1.5);
-  claw::release();   // opens and waits until it is open: the pin is out of the claw
-  claw::close();     // closes again while it backs away
-  lift::go_async(height + LIFT_CLEAR);
+  claw::release();                                   // 1 open and wait until it is open: the pin is out of the claw
+  lift::move_to(height + LIFT_CLEAR, 800, 1.0);      // 2 lift the OPEN claw up and off the pin (skills6: closing first took the pin back out with it)
+  claw::close();                                     // 3 only now close, then the caller backs away
 }
 
 // the matchload trip, the same every time (skills4: the old sidestep loop zigzagged for 6 s and the pocket was entered crooked):
@@ -804,6 +805,10 @@ void to_loader(int n) {
   chassis.pid_wait();
   chassis.pid_turn_set(180_deg, 100);                                           // 2 face the loader, fully settled
   chassis.pid_wait();
+  if (std::fabs(std::remainder(180.0 - chassis.odom_theta_get(), 360.0)) > 1.0) {   // skills6 settled at 177: square to the pocket matters, one more go
+    chassis.pid_turn_set(180_deg, 90);
+    chassis.pid_wait();
+  }
   align::fix();
   recorder::event("lane", align::raw_mm(2), chassis.odom_x_get() * 10, chassis.odom_theta_get());   // left sensor mm (3.75 in = 95 mm), odom x, heading
   chassis.pid_odom_set({{{LANE_X * 1_in, 10 * 1_in}, ez::fwd, 100},             // 3 in, intaking
@@ -830,9 +835,6 @@ void to_goal_B(int n) {
 
 void skills_auton() {
   align::start();
-  // skills4: every stop was ~3 in short in odom x (field north-south). the skills start sits that much further back than the one the left auton's points were made from, so the odom
-  // starts 3 in behind: every target (and the wall-anchored lane, and the goal B stops, all in this same frame) is reached 3 in further.
-  chassis.odom_xyt_set(chassis.odom_x_get() - SKILLS_X_SHIFT, chassis.odom_y_get(), chassis.odom_theta_get());
   auton::tight_stops(true);
   chassis.pid_turn_chain_constant_set(3_deg);
   auton::flip_toggles();   // waits until the toggles are the color picked in the auton list
@@ -888,6 +890,9 @@ void skills_auton() {
   chassis.pid_wait();
   align::fix();
   score_open(15);
+  // the first three scores are the left auton's own verified points, so they run unshifted (skills6: shifted they were far off). from here on the points were made for this
+  // routine and every stop came up ~3 in short in odom x (skills4), so the odom moves 3 in back: every later target is reached 3 in further.
+  chassis.odom_xyt_set(chassis.odom_x_get() - SKILLS_X_SHIFT, chassis.odom_y_get(), chassis.odom_theta_get());
   auton::fast_stops();
   // matchload 1 -> B1, 2 -> B2, 3 -> B3
   to_loader(0);
@@ -900,20 +905,21 @@ void skills_auton() {
   to_goal_B(2);
   lift::move_to(B_OPEN[2], 800, 1.5);
   claw::release();   // the claw stays open from here
-  lift::go_async(B_OPEN[2] + LIFT_CLEAR);
+  lift::go_async(B_OPEN[2] + LIFT_CLEAR);   // up and off the pin before backing out
   auton::lift_when(45.5, 24.0, 2.3, 3.0);   // down again once it is back out of the goal
   // finish: back out, up the lane, along the top wall, down the middle line (claw open, lift low, as recorded)
   chassis.pid_odom_set({{49.6_in, 17.0_in}, ez::rev, 110}, true);
   chassis.pid_wait();
   chassis.pid_turn_set(0_deg, 100);
   chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{50.0_in, 61.0_in}, ez::fwd, 110}, true);
+  chassis.pid_odom_set({{50.0_in, TOGGLE_Y * 1_in}, ez::fwd, 110}, true);
   chassis.pid_wait();
-  chassis.pid_turn_set(270_deg, 100);
+  chassis.pid_turn_set(270_deg, 100);   // -90: the back (the toggle motors) square to the wall
   chassis.pid_wait();
-  chassis.pid_odom_set({{54.0_in, 62.0_in}, ez::rev, 60}, true);   // backs into the top-wall toggle (the wall stops it)
+  chassis.pid_odom_set({{TOGGLE_X * 1_in, TOGGLE_Y * 1_in}, ez::rev, 50}, true);   // straight back into the wall: TOGGLE_X is a little past it, the wall stops it. skills6 stopped at 54, short, and skewed to 258
   chassis.pid_wait();
-  auton::flip_toggles(1500);   // the second toggle (skills2: the toggle motors ran here for 0.4 s)
+  recorder::event("toggle", align::raw_mm(0), chassis.odom_x_get() * 10, chassis.odom_theta_get());   // back sensor mm, odom x, heading when the flip starts
+  auton::flip_toggles(2500);   // to the alliance color (red): runs until the color sensor sees it
   chassis.pid_odom_set({{8.3_in, 62.0_in}, ez::fwd, 90}, true);
   chassis.pid_wait();
 }
