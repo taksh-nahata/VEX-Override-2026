@@ -778,9 +778,9 @@ namespace {
 constexpr double SKILLS_X_SHIFT = 3.0;
 // tuning, in inches, in the odom frame (X = up the field = odom y, Y = across = odom x). skills7 feedback: pickup 1 and score 2 were too short in X, goal B stops needed more X
 constexpr double P1_X = 4.0;      // pickup 1 and score 2 further up the field
-constexpr double B_X_ADD = 2.5;   // goal B stops further up the field
+constexpr double B_X_ADD = 3.5;   // goal B stops further up the field
 constexpr double TOGGLE_X = 57.0, TOGGLE_Y = 63.0;   // odom (after the shift) of the robot against the top-wall toggle; skills2 by hand: x 59.2 unshifted = 56.2, y 63.7
-constexpr double LANE_X = 50.0;                                     // the lane to the loader corner, odom x: field y 58.4 (3.75 in from the top wall, sensor 8 in from the center) minus the start y 8.4, same start as tenth_auton
+constexpr double LANE_X = 52.0;                                     // the lane to the loader corner, odom x: field y 58.4 (3.75 in from the top wall, sensor 8 in from the center) minus the start y 8.4, same start as tenth_auton
 constexpr double LOADER_Y[3] = {0.2, 1.4, 3.2};                     // how deep the claw goes for loader pickup 1..3 (it sits deeper in the first ones)
 // goal B stops from the field CAD, not the hand-pushed recording (its first two stops were 7 and 3 in short of the goal): the claw tip 7.06 in from the goal center, which is how far the
 // left auton stops from goal A (verified), along the line from the lane to the goal: goal B (23.32, 46.64) -> field (29.75, 49.55) -> odom (41.15, 32.65). all three the same
@@ -862,11 +862,11 @@ void skills_auton() {
   chassis.pid_wait();
   chassis.pid_turn_set({7.9_in, 15.9_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(5.4, 15.9, 4.2);
-  chassis.pid_odom_set({{7.9_in, 15.9_in}, ez::fwd, 80}, true);
+  auton::lift_when(5.4, 15.9, 5.2);
+  chassis.pid_odom_set({{7.5_in, 15.9_in}, ez::fwd, 80}, true);
   chassis.pid_wait();
   align::fix();
-  score_open(4.2);   // first score only: open, lift the open claw off the pin, then close (score_tenth never raised it)
+  score_open(6.2);   // first score only: open, lift the open claw off the pin, then close (score_tenth never raised it)
   chassis.pid_odom_set({{-6.4_in, 15.2_in}, ez::rev, 90}, true);
   chassis.pid_wait();
   claw::close();   // backed out and clear of the goal: closes again for the next pickup
@@ -874,26 +874,26 @@ void skills_auton() {
   chassis.pid_turn_set(44_deg, 100);
   chassis.pid_wait_quick_chain();
   auton::lift_when(-3.6, 17.5, 2);
-  chassis.pid_odom_set({{{8.3_in, (30.9 + P1_X) * 1_in}, ez::fwd, 100},
-                        {{13.3_in, (37.1 + P1_X) * 1_in}, ez::fwd, 35}}, true);
+  chassis.pid_odom_set({{{11.8_in, (30.9 + P1_X) * 1_in}, ez::fwd, 100},
+                        {{15.8_in, (37.1 + P1_X) * 1_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
-  chassis.pid_turn_set({14.34_in, (22.78 + P1_X) * 1_in}, ez::fwd, 100);
+  chassis.pid_turn_set({15.34_in, (22.78 + P1_X) * 1_in}, ez::fwd, 100);
   lift::go_async(14.2);
   chassis.pid_wait_quick_chain();
   auton::lift_when(14.1, 25.3 + P1_X, 5.4);
-  chassis.pid_odom_set({{{13.7_in, (30.8 + P1_X) * 1_in}, ez::fwd, 100},
-                        {{14.34_in, (22.78 + P1_X) * 1_in}, ez::fwd, 70}}, true);
+  chassis.pid_odom_set({{{14.7_in, (30.8 + P1_X) * 1_in}, ez::fwd, 100},
+                        {{15.84_in, (22.78 + P1_X) * 1_in}, ez::fwd, 70}}, true);
   chassis.pid_wait();
   score_tenth(5.4);
-  chassis.pid_odom_set({{14.8_in, 40.5_in}, ez::rev, 90}, true);
+  chassis.pid_odom_set({{16.8_in, 40.5_in}, ez::rev, 90}, true);
   chassis.pid_wait();
-  auton::lift_when(14.8, 41.2, 2);
+  auton::lift_when(16.8, 41.2, 2);
   chassis.pid_turn_set({31.1_in, 23.5_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{{31.1_in, 23.5_in}, ez::fwd, 110},
-                        {{36.5_in, 17.7_in}, ez::fwd, 35}}, true);
+  chassis.pid_odom_set({{{34.1_in, 23.5_in}, ez::fwd, 110},
+                        {{39.5_in, 17.7_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
