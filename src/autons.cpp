@@ -811,6 +811,32 @@ void score_open(double height) {
 // when the robot is where LANE_X says), it does not move the robot. the straight drive into the pocket then comes from where the robot really is.
 constexpr double LANE_Y = 16.0;   // how far up the field the robot backs to before turning toward the loader
 
+// the garage floor slopes 5-7 deg and the robot slides sideways downhill as it drives, which the wheel odom cannot feel (skills8 arrived at the loader lane 1.3, 2.4, 3.1 in too far
+// from the top wall: 0.008-0.016 in of slide per inch driven, 170 / 65 / 65 in between visits). so while it drives, every inch travelled moves the odom SLOPE_IN_PER_IN toward where it
+// really ends up: toward -odom x (field -y, down the slope). the lane gap logged at each loader visit says if the number is right: gap above 3.75 after a visit = raise it.
+constexpr double SLOPE_IN_PER_IN = 0.012;
+volatile bool slope_on = false;
+volatile double slope_total = 0;
+void slope_start() {
+  slope_total = 0;
+  slope_on = true;
+  pros::Task([] {
+    double px = chassis.odom_x_get(), py = chassis.odom_y_get();
+    std::uint32_t t0 = pros::millis();
+    while (slope_on && pros::millis() - t0 < 60000) {
+      pros::delay(20);
+      double x = chassis.odom_x_get(), y = chassis.odom_y_get(), ds = std::hypot(x - px, y - py);
+      if (ds < 3.0) {   // a jump (the lane reset, a wall fix) is not driving
+        double c = SLOPE_IN_PER_IN * ds;
+        chassis.odom_xyt_set(x - c, y, chassis.odom_theta_get());
+        slope_total += c;
+        x -= c;
+      }
+      px = x; py = y;
+    }
+  });
+}
+
 // left distance sensor (port 19) to the top wall, inches, median of 5. -1 if it sees nothing sensible
 double lane_gap_in() {
   int r[5];
@@ -848,6 +874,7 @@ void to_loader(int n) {
     gap = gap2 > 0 ? gap2 : gap;
   }
   if (gap > 0) chassis.odom_xyt_set(LANE_X - (gap - WALL_IN), chassis.odom_y_get(), chassis.odom_theta_get());   // odom now agrees with the wall
+  recorder::event("slope", slope_total, SLOPE_IN_PER_IN, 0);   // inches of slide the model has taken out so far
   recorder::event("lane", gap * 25.4, gap2 * 25.4, chassis.odom_theta_get());   // left sensor mm after the correction (3.75 in = 95 mm), the second reading (-25 = no correction), heading
   chassis.pid_odom_set({{{LANE_X * 1_in, 10 * 1_in}, ez::fwd, 100},             // 3 in, intaking
                         {{LANE_X * 1_in, LOADER_Y[n] * 1_in}, ez::fwd, 40}}, true);
@@ -873,13 +900,13 @@ void to_goal_B(int n) {
 
 void skills_auton() {
   align::start();
-  recorder::event("tilt", chassis.imu->get_pitch(), chassis.imu->get_roll(), chassis.odom_theta_get());   // floor slope at the start (deg): pitch = nose up, roll = right side down. the garage floor is tilted
-  recorder::event("build", (__DATE__[4] == ' ' ? 0 : __DATE__[4] - '0') * 10 + (__DATE__[5] - '0'), (__TIME__[0] - '0') * 1000 + (__TIME__[1] - '0') * 100 + (__TIME__[3] - '0') * 10 + (__TIME__[4] - '0'));   // day of month, hhmm: which build this run is
   auton::tight_stops(true);
   chassis.pid_turn_chain_constant_set(3_deg);
   auton::flip_toggles();   // waits until the toggles are the color picked in the auton list
   claw::grab(50);
   claw::keep_closing();
+  recorder::event("tilt", chassis.imu->get_pitch(), chassis.imu->get_roll(), chassis.odom_theta_get());   // floor slope at the start (deg): pitch = nose up, roll = right side down. the garage floor is tilted
+  recorder::event("build", (__DATE__[4] == ' ' ? 0 : __DATE__[4] - '0') * 10 + (__DATE__[5] - '0'), (__TIME__[0] - '0') * 1000 + (__TIME__[1] - '0') * 100 + (__TIME__[3] - '0') * 10 + (__TIME__[4] - '0'));   // day of month, hhmm: which build this run is
   auton::lift_when(0, 0, 9.5);
   // the first three scores are the left 3-pin auton (tenth_auton), point for point: goal A, pin 2 (23,23), goal A, pin 3 (47,47), goal A from the north.
   // skills2 was hand pushed and its pin pickups were 5-8 in off the pins (skills3 missed pin 2), so the verified points are used instead.
@@ -933,6 +960,7 @@ void skills_auton() {
   // the first three scores are the left auton's own verified points, so they run unshifted (skills6: shifted they were far off). from here on the points were made for this
   // routine and every stop came up ~3 in short in odom x (skills4), so the odom moves 3 in back: every later target is reached 3 in further.
   chassis.odom_xyt_set(chassis.odom_x_get() - SKILLS_X_SHIFT, chassis.odom_y_get(), chassis.odom_theta_get());
+  slope_start();   // from here the odom takes the downhill slide out (the opening's points were tuned on the robot with it left in)
   auton::lift_when_cancel();   // any lift trigger of the opening that never fired is dropped: left armed it fires later, wherever the robot is passing
   auton::fast_stops();
   // matchload 1 -> B1, 2 -> B2, 3 -> B3
@@ -962,6 +990,7 @@ void skills_auton() {
   recorder::event("toggle", align::raw_mm(0), chassis.odom_x_get() * 10, chassis.odom_theta_get());   // back sensor mm, odom x, heading when the flip starts
   auton::flip_toggles(2500);   // to the alliance color (red): runs until the color sensor sees it
   recorder::event("togcol", toggles::hue_left(), toggles::hue_right(), toggles::prox_left() * 1000.0 + toggles::prox_right());   // what the color sensors saw: hue left, hue right, prox left*1000 + right (red = hue under 20 or over 345, prox over 100)
+  slope_on = false;
   chassis.pid_odom_set({{8.3_in, 62.0_in}, ez::fwd, 90}, true);
   chassis.pid_wait();
 }
