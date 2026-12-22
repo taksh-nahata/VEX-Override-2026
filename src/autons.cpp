@@ -791,7 +791,7 @@ void A_to_loader(double from_x, double from_y, int n) {
   chassis.pid_odom_set({{LANE_X * 1_in, from_y * 1_in}, ez::rev, 110}, true);
   chassis.pid_wait();
   chassis.pid_turn_set(180_deg, 100);
-  chassis.pid_wait_quick_chain();
+  chassis.pid_wait();   // fully settled: skills3 entered the pocket 5 deg off and caught its edge
   chassis.pid_odom_set({{{LANE_X * 1_in, 12 * 1_in}, ez::fwd, 100},
                         {{LANE_X * 1_in, LOADER_Y[n] * 1_in}, ez::fwd, 40}}, true);
   chassis.pid_wait();
@@ -803,8 +803,8 @@ void A_to_loader(double from_x, double from_y, int n) {
 
 // from the loader corner to the stop at goal B number n
 void loader_to_B(int n) {
-  lift::go_async(B_CARRY[n]);
-  chassis.pid_odom_set({{(LANE_X - 0.5) * 1_in, 13 * 1_in}, ez::rev, 110}, true);
+  auton::lift_when(LANE_X, 10.0, B_CARRY[n], 2.0);   // the lift goes up only once the claw is out of the pocket: raised inside it, the claw caught the roof and the robot could not back out (skills3)
+  chassis.pid_odom_set({{(LANE_X - 0.5) * 1_in, 13 * 1_in}, ez::rev, 90}, true);
   chassis.pid_wait();
   chassis.pid_turn_set({B_X[n] * 1_in, B_Y[n] * 1_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
@@ -821,7 +821,7 @@ void B_to_loader(int from, int n) {
   chassis.pid_odom_set({{(B_X[from] + 3.6) * 1_in, (B_Y[from] - 6.2) * 1_in}, ez::rev, 100}, true);
   chassis.pid_wait();
   chassis.pid_turn_set({LANE_X * 1_in, 13 * 1_in}, ez::fwd, 100);
-  chassis.pid_wait_quick_chain();
+  chassis.pid_wait();
   chassis.pid_odom_set({{{LANE_X * 1_in, 13 * 1_in}, ez::fwd, 100},
                         {{LANE_X * 1_in, LOADER_Y[n] * 1_in}, ez::fwd, 40}}, true);
   chassis.pid_wait();
@@ -907,8 +907,11 @@ void skills_auton() {
   chassis.pid_wait_quick_chain();
   chassis.pid_odom_set({{48.6_in, 61.0_in}, ez::fwd, 110}, true);
   chassis.pid_wait();
-  chassis.pid_turn_set(267_deg, 100);
+  chassis.pid_turn_set(270_deg, 100);
   chassis.pid_wait();
+  chassis.pid_odom_set({{54.0_in, 62.0_in}, ez::rev, 60}, true);   // backs into the top-wall toggle (the wall stops it)
+  chassis.pid_wait();
+  auton::flip_toggles(1500);   // the second toggle (skills2: the toggle motors ran here for 0.4 s)
   chassis.pid_odom_set({{8.3_in, 62.0_in}, ez::fwd, 90}, true);
   chassis.pid_wait();
 }
