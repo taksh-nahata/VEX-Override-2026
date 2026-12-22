@@ -923,7 +923,8 @@ void skills_auton() {
   to_loader(2);
   to_goal_B(2);
   lift::move_to(B_OPEN[2], 800, 1.5);
-  claw::release();   // the claw stays open from here
+  claw::release();
+  claw::hold_open();   // the claw stays open from here
   lift::go_async(B_OPEN[2] + LIFT_CLEAR);   // up and off the pin before backing out
   auton::lift_when(45.5, 24.0, 2.3, 3.0);   // down again once it is back out of the goal
   // finish: back out, up the lane, along the top wall, down the middle line (claw open, lift low, as recorded)
