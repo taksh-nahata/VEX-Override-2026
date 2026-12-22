@@ -786,25 +786,32 @@ void score_open(double height) {
   claw::close();   // closes once the open is done, while it backs away
 }
 
-// the pocket needs the robot 3.75 in from the top wall: the left distance sensor (port 19, 8 in left of the robot's center) reads that. at the lane start, facing the loader, it
-// measures how far off the robot is (skills3: 8.5 in at the first two pickups, the odom had drifted ~5 in), moves the odom to the truth and steps over: turn toward the right
-// spot, drive, turn straight again. nothing happens when it is within 0.8 in, or when the reading is not the wall.
-constexpr double WALL_IN = 3.75;
+// the loader pocket needs the claw square (heading 180) and the robot 3.75 in from the top wall, every time. the left distance sensor (port 19, 8 in left of the center) reads that wall.
+// loops up to 3 times: turn square if off by more than 0.7 deg, read the wall (median of 5), done if within 0.4 in. else fix the odom to what the sensor says and step sideways
+// by BACKING OUT on a slant (away from the pocket, where there is room), then square up again. gives up quietly if the sensor sees nothing or the error is over 7 in.
+constexpr double WALL_IN = 3.75, WALL_TOL_IN = 0.4, HEAD_TOL_DEG = 0.7;
 void lane_align() {
-  double h = std::fmod(chassis.odom_theta_get(), 360.0);
-  if (h < 0) h += 360;
-  if (std::fabs(h - 180) > 4) return;   // not square to the wall
-  int mm[5];
-  for (int k = 0; k < 5; k++) { mm[k] = align::raw_mm(2); pros::delay(12); }
-  std::sort(mm, mm + 5);
-  if (mm[2] <= 0 || mm[2] > 300) return;   // sees nothing (or something far): leave it
-  double e = mm[2] / 25.4 - WALL_IN;
-  if (std::fabs(e) < 0.8 || std::fabs(e) > 7) return;
-  chassis.odom_xyt_set(LANE_X - e, chassis.odom_y_get(), chassis.odom_theta_get());
-  double side = std::fabs(e), ahead = std::max(4.0, side * 1.4);   // about 35 deg
-  chassis.pid_odom_set({{LANE_X * 1_in, (chassis.odom_y_get() - ahead) * 1_in}, ez::fwd, 70}, true);
-  chassis.pid_wait();
-  chassis.pid_turn_set(180_deg, 100);
+  for (int tries = 0; tries < 3; tries++) {
+    double err = std::fmod(chassis.odom_theta_get() - 180.0, 360.0);
+    if (err > 180) err -= 360;
+    if (err < -180) err += 360;
+    if (std::fabs(err) > HEAD_TOL_DEG) {
+      chassis.pid_turn_set(180_deg, 90);
+      chassis.pid_wait();
+    }
+    int mm[5];
+    for (int k = 0; k < 5; k++) { mm[k] = align::raw_mm(2); pros::delay(25); }
+    std::sort(mm, mm + 5);
+    if (mm[2] <= 0 || mm[2] > 300) return;   // sees nothing (or something far): leave it
+    double e = mm[2] / 25.4 - WALL_IN;       // + = too far from the wall
+    if (std::fabs(e) <= WALL_TOL_IN) return;
+    if (std::fabs(e) > 7) return;
+    chassis.odom_xyt_set(LANE_X - e, chassis.odom_y_get(), chassis.odom_theta_get());
+    double back = std::max(5.0, std::fabs(e) * 2.0);
+    chassis.pid_odom_set({{LANE_X * 1_in, (chassis.odom_y_get() + back) * 1_in}, ez::rev, 70}, true);
+    chassis.pid_wait();
+  }
+  chassis.pid_turn_set(180_deg, 90);   // the last slant leaves it crooked
   chassis.pid_wait();
 }
 
@@ -863,62 +870,69 @@ void B_to_loader(int from, int n) {
 void skills_auton() {
   align::start();
   auton::tight_stops(true);
-  auton::fast_stops();
   chassis.pid_turn_chain_constant_set(3_deg);
   auton::flip_toggles();   // waits until the toggles are the color picked in the auton list
   claw::grab(50);
   claw::keep_closing();
-  auton::lift_when(0, 0, 9.8);
-  // A1 (field: facing east at the goal)
-  chassis.pid_odom_set({{0.3_in, 13.8_in}, ez::fwd, 90}, true);
+  auton::lift_when(0, 0, 9.5);
+  // the first three scores are the left 3-pin auton (tenth_auton), point for point: goal A, pin 2 (23,23), goal A, pin 3 (47,47), goal A from the north.
+  // skills2 was hand pushed and its pin pickups were 5-8 in off the pins (skills3 missed pin 2), so the verified points are used instead.
+  chassis.pid_odom_set({{-0.1_in, 16_in}, ez::fwd, 90}, true);
   chassis.pid_wait();
-  chassis.pid_turn_set({10.0_in, 15.4_in}, ez::fwd, 100);
+  chassis.pid_turn_set({7.9_in, 15.9_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(10.0, 15.4, 4.5, 5);
-  chassis.pid_odom_set({{10.0_in, 15.4_in}, ez::fwd, 80}, true);
+  auton::lift_when(5.4, 15.9, 4.2);
+  chassis.pid_odom_set({{7.9_in, 15.9_in}, ez::fwd, 80}, true);
   chassis.pid_wait();
-  score_open(4.5);
-  // back out wide (the goal is right next to the robot), then P1
-  chassis.pid_odom_set({{-5.0_in, 14.0_in}, ez::rev, 90}, true);
+  align::fix();
+  lift::move_to(4.2, 800, 1.5);
+  claw::open();
+  claw::close();
+  chassis.pid_odom_set({{-6.4_in, 15.2_in}, ez::rev, 90}, true);
   chassis.pid_wait();
-  lift::go_async(2.1);
-  chassis.pid_turn_set({18.9_in, 36.5_in}, ez::fwd, 100);
+  align::fix();
+  chassis.pid_turn_set(44_deg, 100);
   chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{{12.0_in, 29.0_in}, ez::fwd, 110},
-                        {{18.9_in, 36.5_in}, ez::fwd, 35}}, true);
+  auton::lift_when(-3.6, 17.5, 2);
+  chassis.pid_odom_set({{{8.3_in, 30.9_in}, ez::fwd, 100},
+                        {{13.3_in, 37.1_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
-  // A2
-  chassis.pid_turn_set({17.8_in, 20.0_in}, ez::fwd, 100);
-  lift::go_async(16.9);
+  chassis.pid_turn_set({14.34_in, 22.78_in}, ez::fwd, 100);
+  lift::go_async(14.2);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(17.8, 20.0, 5.3, 8);
-  chassis.pid_odom_set({{{17.9_in, 28.0_in}, ez::fwd, 100},
-                        {{17.8_in, 20.0_in}, ez::fwd, 70}}, true);
+  auton::lift_when(14.1, 25.3, 5.4);
+  chassis.pid_odom_set({{{13.7_in, 30.8_in}, ez::fwd, 100},
+                        {{14.34_in, 22.78_in}, ez::fwd, 70}}, true);
   chassis.pid_wait();
-  score_open(5.3);
-  // P2
-  chassis.pid_odom_set({{17.9_in, 34.0_in}, ez::rev, 90}, true);
+  lift::move_to(5.4, 800, 1.5);
+  claw::open();
+  claw::close();
+  chassis.pid_odom_set({{14.8_in, 40.5_in}, ez::rev, 90}, true);
   chassis.pid_wait();
-  lift::go_async(2.1);
-  chassis.pid_turn_set({39.9_in, 19.2_in}, ez::fwd, 100);   // P2 needed 3 in more FIELD y (north) in skills3 (video) = odom x + 3
+  auton::lift_when(14.8, 41.2, 2);
+  chassis.pid_turn_set({31.1_in, 23.5_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{{39.9_in, 19.2_in}, ez::fwd, 110},
-                        {{45.6_in, 13.5_in}, ez::fwd, 35}}, true);
+  chassis.pid_odom_set({{{31.1_in, 23.5_in}, ez::fwd, 110},
+                        {{36.5_in, 17.7_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
-  // A3
-  chassis.pid_turn_set({27.0_in, 15.5_in}, ez::fwd, 100);
-  lift::go_async(25.0);
+  auton::lift_when(36.5, 17.6, 23.9);
+  chassis.pid_turn_set({21.97_in, 16.28_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(27.0, 15.5, 11.8, 8);
-  chassis.pid_odom_set({{27.0_in, 15.5_in}, ez::fwd, 80}, true);
+  auton::lift_when(24.5, 16.5, 15);
+  chassis.pid_odom_set({{{29.9_in, 17.1_in}, ez::fwd, 100},
+                        {{21.97_in, 16.28_in}, ez::fwd, 70}}, true);
   chassis.pid_wait();
-  score_open(11.8);
+  align::fix();
+  lift::move_to(15, 800, 1.5);
+  claw::open();
+  claw::close();
+  auton::fast_stops();
   // matchload 1 -> B1, 2 -> B2, 3 -> B3
-  A_to_loader(27.0, 15.5, 0);
+  A_to_loader(22.0, 16.3, 0);
   loader_to_B(0);
   score_open(B_OPEN[0]);
   B_to_loader(0, 1);
