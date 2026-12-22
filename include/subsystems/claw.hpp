@@ -6,6 +6,7 @@ namespace claw {
 void initialize();
 
 void close();  // keeps pulling in until it grips something (current spike), then stops and the ratchet holds
+void close_now();   // cuts a running open() short and starts closing right away (does nothing if the claw is not opening)
 void open();   // spins backward for a moment so the pin can drop out
 void toggle();
 void keep_closing();  // keeps the claw motor running closed after a grab, until the next claw action (open, close, release, grab)

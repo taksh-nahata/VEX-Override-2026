@@ -107,6 +107,17 @@ void close() {
   is_closed = true;
 }
 
+void close_now() {
+  if (state != OPENING) return;
+  want_close = false;
+  peak = 0;
+  grip_stop = false;
+  motor.set_brake_mode(pros::E_MOTOR_BRAKE_COAST);
+  started = pros::millis();
+  state = CLOSING;
+  is_closed = true;
+}
+
 void open() {
   recorder::event("open", lift::claw_distance_in(), is_closed ? 1 : 0);   // lift height it opens at, and whether it was closed (holding something)
   want_close = false;

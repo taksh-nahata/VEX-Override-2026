@@ -297,7 +297,10 @@ void opcontrol() {
     }
     chord_was = chord_now;
 
-    if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_L1)) claw::toggle();
+    // A / B / X / Y: the claw's open() runs longer the higher the lift was, and close() waits for it. so once the lift is within 5 in of the preset the open is cut short and it closes now
+    static double close_at = -1;   // preset height the claw is waiting to close at, -1 = none
+    if (close_at >= 0 && std::fabs(lift::claw_distance_in() - close_at) <= 5.0) { claw::close_now(); close_at = -1; }
+    if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_L1)) { claw::toggle(); close_at = -1; }
 
     // toggles: L2 runs both toggle motors until their color sensors see red (always red in driver control), hold UP turns the right one by hand
     if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_L2)) {
@@ -309,22 +312,26 @@ void opcontrol() {
     if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_A)) {
       lift::go_to_cup_and_pin();
       claw::close();
+      close_at = lift::target();
       master.print(2, 0, "CUP + PIN      ");
     }
 
     if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_B)) {
       lift::go_to_pin();
       claw::close();
+      close_at = lift::target();
     }
 
     if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_Y)) {
       lift::go_to_height(6.5);
       claw::close();
+      close_at = lift::target();
     }
 
     if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_X)) {
       lift::go_to_extract_pin();
       claw::close();
+      close_at = lift::target();
     }
 
     bool lift_up = master.get_digital(pros::E_CONTROLLER_DIGITAL_R1) && !rec_chord;
