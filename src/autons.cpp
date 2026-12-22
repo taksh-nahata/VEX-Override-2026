@@ -777,8 +777,8 @@ void eleventh_auton() {
 namespace {
 constexpr double SKILLS_X_SHIFT = 3.0;
 // tuning, in inches, in the odom frame (X = up the field = odom y, Y = across = odom x). skills7 feedback: pickup 1 and score 2 were too short in X, goal B stops needed more X
-constexpr double P1_X = 6.0;
-constexpr double P2_X = 2.0;      // pickup 2 further up the field      // pickup 1 and score 2 further up the field
+constexpr double P1_X = 9.0;
+constexpr double P2_X = 5.0;      // pickup 2 further up the field      // pickup 1 and score 2 further up the field
 constexpr double B_X_ADD = 2.5;   // goal B stops further up the field
 constexpr double TOGGLE_X = 57.0, TOGGLE_Y = 65.5;   // odom (after the shift) of the robot against the top-wall toggle; skills2 by hand: x 59.2 unshifted = 56.2, y 63.7
 constexpr double LANE_X = 50.0;                                     // the lane to the loader corner, odom x: field y 58.4 (3.75 in from the top wall, sensor 8 in from the center) minus the start y 8.4, same start as tenth_auton
