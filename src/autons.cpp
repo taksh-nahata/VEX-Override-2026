@@ -775,9 +775,11 @@ void eleventh_auton() {
 // (tools/path_to_auton.py), not the raw recorded numbers. every goal's stack grows, so the open height does too (A 4.5 / 5.3 / 11.8, B 4.1 / 5.2 / 13.0).
 // after the last score it drives up the lane, along the top wall and down the middle line, claw open and low, as recorded.
 namespace {
-constexpr double LANE_X = 48.6;                                     // the lane to the loader corner, odom x
+constexpr double LANE_X = 50.0;                                     // the lane to the loader corner, odom x: field y 58.4 (3.75 in from the top wall, sensor 8 in from the center) minus the start y 8.4, same start as tenth_auton
 constexpr double LOADER_Y[3] = {0.2, 1.4, 3.2};                     // how deep the claw goes for loader pickup 1..3 (it sits deeper in the first ones)
-constexpr double B_X[3] = {38.7, 40.5, 41.0}, B_Y[3] = {25.6, 29.6, 32.6};   // goal B stops: each one a little deeper as the stack grows
+// goal B stops from the field CAD, not the hand-pushed recording (its first two stops were 7 and 3 in short of the goal): the claw tip 7.06 in from the goal center, which is how far the
+// left auton stops from goal A (verified), along the line from the lane to the goal: goal B (23.32, 46.64) -> field (29.75, 49.55) -> odom (41.15, 32.65). all three the same
+constexpr double B_X[3] = {41.15, 41.15, 41.15}, B_Y[3] = {32.65, 32.65, 32.65};
 constexpr double B_OPEN[3] = {4.1, 5.2, 13.0}, B_CARRY[3] = {16.4, 17.2, 19.1};
 
 void score_open(double height) {
@@ -944,11 +946,11 @@ void skills_auton() {
   claw::open();   // the claw stays open from here
   // finish: back out, up the lane, along the top wall, down the middle line (claw open, lift low, as recorded)
   lift::go_async(2.3);
-  chassis.pid_odom_set({{48.2_in, 17.0_in}, ez::rev, 110}, true);
+  chassis.pid_odom_set({{49.6_in, 17.0_in}, ez::rev, 110}, true);
   chassis.pid_wait();
   chassis.pid_turn_set(0_deg, 100);
   chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{48.6_in, 61.0_in}, ez::fwd, 110}, true);
+  chassis.pid_odom_set({{50.0_in, 61.0_in}, ez::fwd, 110}, true);
   chassis.pid_wait();
   chassis.pid_turn_set(270_deg, 100);
   chassis.pid_wait();

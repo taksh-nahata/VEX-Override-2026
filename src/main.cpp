@@ -24,7 +24,7 @@ AutonOption auton_options[] = {
     {"Left 3pin red", tenth_auton, toggles::RED, {62.4, 8.4, 270.0}},
     {"Right 3pin red", eleventh_auton, toggles::RED, {62.4, -10.4, 270.0}},
     {"Right 3pin blue", eleventh_auton, toggles::BLUE, {62.4, -10.4, 270.0}},
-    {"Skills 1", skills_auton, toggles::RED, {62.4, 10.4, 270.0}},   // 60 s skills: 3 scores like the left auton, then matchloads from the corner
+    {"Skills 1", skills_auton, toggles::RED, {62.4, 8.4, 270.0}},   // 60 s skills: 3 scores like the left auton, then matchloads from the corner
     {"Left BLUE 3 pin", left_auton_blue_3pin, toggles::BLUE},
     {"Right BLUE 3 pin", right_auton_blue_3pin, toggles::BLUE},
     {"Right rush toggle", right_rush_toggle, toggles::BLUE},
