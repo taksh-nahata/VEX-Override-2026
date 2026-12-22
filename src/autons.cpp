@@ -802,7 +802,7 @@ void score_open(double height) {
   // for 4.2), so raising to height + 3.5 within 1 in was a rise of ~1 in. the rise is measured from where the claw really is: at least 3 in, and it waits until it is there
   double up = std::max(height + LIFT_CLEAR, lift::claw_distance_in() + 3.0);
   lift::move_to(up, 1500, 0.5);
-  claw::close();                                     // 3 only now close, then the caller backs away
+  // the claw stays open (idle) from here: the caller backs out first and closes it once it is clear of the goal
 }
 
 // the matchload trip, the same every time (skills4: the old sidestep loop zigzagged for 6 s and the pocket was entered crooked):
@@ -815,6 +815,7 @@ void to_loader(int n) {
   lift::go_async(2.1);
   chassis.pid_odom_set({{LANE_X * 1_in, LANE_Y * 1_in}, ez::rev, 110}, true);   // 1 back to the loader's x
   chassis.pid_wait();
+  claw::close();   // backed away from the goal (score_open left the claw open): closes for the pickup
   chassis.pid_turn_set(180_deg, 100);                                           // 2 face the loader, fully settled
   chassis.pid_wait();
   if (std::fabs(std::remainder(180.0 - chassis.odom_theta_get(), 360.0)) > 1.0) {   // skills6 settled at 177: square to the pocket matters, one more go
@@ -868,6 +869,7 @@ void skills_auton() {
   score_open(4.2);   // first score only: open, lift the open claw off the pin, then close (score_tenth never raised it)
   chassis.pid_odom_set({{-6.4_in, 15.2_in}, ez::rev, 90}, true);
   chassis.pid_wait();
+  claw::close();   // backed out and clear of the goal: closes again for the next pickup
   align::fix();
   chassis.pid_turn_set(44_deg, 100);
   chassis.pid_wait_quick_chain();
