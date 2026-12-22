@@ -246,11 +246,13 @@ void opcontrol() {
         while (!auton_done) {
           if (master.get_digital(pros::E_CONTROLLER_DIGITAL_Y)) {   // STOP: only the auton ends, the program keeps running and the replay log is still saved
             stopped = true;
-            run.remove();
-            auton::lift_when_cancel();
+            run.remove();                 // the auton itself
+            auton::lift_when_cancel();    // armed lift / claw triggers
+            if (toggles::running()) toggles::run();   // a toggle flip in progress
             chassis.pid_targets_reset();
             chassis.drive_set(0, 0);
-            lift::go_to_height(lift::claw_distance_in());
+            claw::stop();                 // everything else the auton had started: the claw ...
+            lift::stop();                 // ... and the lift stay where they are, the driver has them again
             recorder::replay_end();
             master.print(2, 0, "STOPPED       ");
             while (master.get_digital(pros::E_CONTROLLER_DIGITAL_Y)) pros::delay(20);

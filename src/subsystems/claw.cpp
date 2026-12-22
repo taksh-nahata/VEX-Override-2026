@@ -114,6 +114,12 @@ void open() {
   is_closed = false;
 }
 
+void stop() {
+  want_close = false;
+  state = IDLE;
+  motor.move_voltage(0);
+}
+
 void close_when_pin() { close(); }  // no pin sensor, the current spike tells it when it has the pin
 
 // one line in an auton: after a grab, keeps the claw motor running closed until the next claw::open / close / release / grab

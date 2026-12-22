@@ -238,6 +238,12 @@ void go_async(double inches) {
   async_seek = true;
 }
 
+void stop() {
+  async_seek = false;
+  homing = false;
+  move(0);
+}
+
 void trace(bool on) { trace_on = on; }
 
 void start_seek_task() {
