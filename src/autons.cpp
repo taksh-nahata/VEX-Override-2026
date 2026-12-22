@@ -862,7 +862,7 @@ void skills_auton() {
   chassis.pid_odom_set({{7.9_in, 15.9_in}, ez::fwd, 80}, true);
   chassis.pid_wait();
   align::fix();
-  score_tenth(4.2);
+  score_open(4.2);   // first score only: open, lift the open claw off the pin, then close (score_tenth never raised it)
   chassis.pid_odom_set({{-6.4_in, 15.2_in}, ez::rev, 90}, true);
   chassis.pid_wait();
   align::fix();
