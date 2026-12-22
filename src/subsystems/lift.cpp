@@ -20,7 +20,7 @@ constexpr int SEEK_SPEED = 110;       // max speed going to a height (was 100)
 constexpr int GRAVITY_HOLD = 15;      // extra push going up
 constexpr double TOLERANCE_IN = 0.4;  // close enough
 constexpr double SEEK_BRAKE = 3.0;    // speed taken off per in/s the lift is already moving toward the height, so momentum doesn't carry it past
-constexpr double IN_PER_DEG = 0.22;   // about how many inches of height one degree of lift travel is (a guess: ~21 in over the 97.7 degrees). it only scales the brake term; measure top height / 97.7 to tighten it
+constexpr double IN_PER_DEG = 0.46;   // inches of height per degree of lift travel: the SAME number the height uses (ROT_H_PER_DEG). it was 0.22, half of it, so the brake term was half strength and the lift overshot and swayed (skills6: asked 15 from 23, dipped to 11.5 and came back) it
 constexpr bool LIFT_TRACE = true;     // while an auton runs, prints the raw distance sensor every 10 ms: L,ms,distance_mm,lift_deg,seeking,power_asked,target_in. the sensor is on top of the lift, so the sway shows in it. capture with pros terminal, set false when done
 volatile bool trace_on = false;
 constexpr int SETTLE_MS = 150;       // a preset only counts as arrived once it has stayed within the tolerance this long. if it overshoots, it comes back
@@ -195,7 +195,7 @@ std::int32_t current_ma() {
 // when the lift is still and the sensor agrees within SENSOR_AGREE_IN the offset follows it slowly (floor, whatever small error the fit has); when it disagrees (a goal or a cup below)
 // it is ignored. with no rotation reading it falls back to the distance sensor alone.
 constexpr double ROT_H0 = 1.30, ROT_H_PER_DEG = 0.46;
-constexpr double SENSOR_AGREE_IN = 1.0, OFFSET_MAX_IN = 1.0, OFFSET_RATE = 0.05;
+constexpr double SENSOR_AGREE_IN = 1.0, OFFSET_MAX_IN = 0.8, OFFSET_RATE = 0.005;   // the trim follows the distance sensor slowly (it was 0.05 a call, ~100 ms: a pin or goal edge under the sensor moved the height by up to 1 in)
 double sensor_offset = 0;
 bool height_valid = false;
 

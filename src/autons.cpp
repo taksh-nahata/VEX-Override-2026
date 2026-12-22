@@ -776,6 +776,8 @@ void eleventh_auton() {
 // after the last score it drives up the lane, along the top wall and down the middle line, claw open and low, as recorded.
 namespace {
 constexpr double SKILLS_X_SHIFT = 3.0;
+constexpr double OPEN_FWD = 3.0;   // inches further up the field (odom y) for the opening
+constexpr double P2_Y = 4.5;   // pin 2 pickup further along field y (odom x), inches
 constexpr double TOGGLE_X = 57.0, TOGGLE_Y = 63.0;   // odom (after the shift) of the robot against the top-wall toggle; skills2 by hand: x 59.2 unshifted = 56.2, y 63.7
 constexpr double LANE_X = 50.0;                                     // the lane to the loader corner, odom x: field y 58.4 (3.75 in from the top wall, sensor 8 in from the center) minus the start y 8.4, same start as tenth_auton
 constexpr double LOADER_Y[3] = {0.2, 1.4, 3.2};                     // how deep the claw goes for loader pickup 1..3 (it sits deeper in the first ones)
@@ -784,6 +786,12 @@ constexpr double LOADER_Y[3] = {0.2, 1.4, 3.2};                     // how deep 
 constexpr double B_X[3] = {41.15, 41.15, 41.15}, B_Y[3] = {32.65, 32.65, 32.65};
 constexpr double B_OPEN[3] = {4.1, 5.2, 13.0}, B_CARRY[3] = {16.4, 17.2, 19.1};
 
+// the left auton's own score (skills7: opening, lifting and closing differently from it took the pin back out). used for the first three scores
+void score_tenth(double height) {
+  lift::move_to(height, 800, 1.5);
+  claw::open();
+  claw::close();
+}
 // LIFT_CLEAR: after the pin is dropped the lift goes up this much before anything moves, so the claw does not drag on the goal's rim on the way back out (skills4: it got stuck)
 constexpr double LIFT_CLEAR = 3.5;
 void score_open(double height) {
@@ -835,6 +843,9 @@ void to_goal_B(int n) {
 
 void skills_auton() {
   align::start();
+  recorder::event("build", (__DATE__[4] == ' ' ? 0 : __DATE__[4] - '0') * 10 + (__DATE__[5] - '0'), (__TIME__[0] - '0') * 1000 + (__TIME__[1] - '0') * 100 + (__TIME__[3] - '0') * 10 + (__TIME__[4] - '0'));   // day of month, hhmm: which build this run is
+  // the opening is the left 3-pin auton point for point. skills runs reach every one of its points ~3 in short of the way up the field (odom y), so the odom starts 3 in back in y
+  chassis.odom_xyt_set(chassis.odom_x_get(), chassis.odom_y_get() - OPEN_FWD, chassis.odom_theta_get());
   auton::tight_stops(true);
   chassis.pid_turn_chain_constant_set(3_deg);
   auton::flip_toggles();   // waits until the toggles are the color picked in the auton list
@@ -851,7 +862,7 @@ void skills_auton() {
   chassis.pid_odom_set({{7.9_in, 15.9_in}, ez::fwd, 80}, true);
   chassis.pid_wait();
   align::fix();
-  score_open(4.2);
+  score_tenth(4.2);
   chassis.pid_odom_set({{-6.4_in, 15.2_in}, ez::rev, 90}, true);
   chassis.pid_wait();
   align::fix();
@@ -870,18 +881,18 @@ void skills_auton() {
   chassis.pid_odom_set({{{13.7_in, 30.8_in}, ez::fwd, 100},
                         {{14.34_in, 22.78_in}, ez::fwd, 70}}, true);
   chassis.pid_wait();
-  score_open(5.4);
+  score_tenth(5.4);
   chassis.pid_odom_set({{14.8_in, 40.5_in}, ez::rev, 90}, true);
   chassis.pid_wait();
   auton::lift_when(14.8, 41.2, 2);
-  chassis.pid_turn_set({31.1_in, 23.5_in}, ez::fwd, 100);
+  chassis.pid_turn_set({(31.1 + P2_Y) * 1_in, 23.5_in}, ez::fwd, 100);   // pin 2: 4-5 in short in field y (odom x) in skills runs, so it is reached P2_Y further
   chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{{31.1_in, 23.5_in}, ez::fwd, 110},
-                        {{36.5_in, 17.7_in}, ez::fwd, 35}}, true);
+  chassis.pid_odom_set({{{(31.1 + P2_Y) * 1_in, 23.5_in}, ez::fwd, 110},
+                        {{(36.5 + P2_Y) * 1_in, 17.7_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
-  auton::lift_when(36.5, 17.6, 23.9);
+  auton::lift_when(36.5 + P2_Y, 17.6, 23.9);
   chassis.pid_turn_set({21.97_in, 16.28_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
   auton::lift_when(24.5, 16.5, 15);
@@ -889,10 +900,10 @@ void skills_auton() {
                         {{21.97_in, 16.28_in}, ez::fwd, 70}}, true);
   chassis.pid_wait();
   align::fix();
-  score_open(15);
+  score_tenth(15);
   // the first three scores are the left auton's own verified points, so they run unshifted (skills6: shifted they were far off). from here on the points were made for this
   // routine and every stop came up ~3 in short in odom x (skills4), so the odom moves 3 in back: every later target is reached 3 in further.
-  chassis.odom_xyt_set(chassis.odom_x_get() - SKILLS_X_SHIFT, chassis.odom_y_get(), chassis.odom_theta_get());
+  chassis.odom_xyt_set(chassis.odom_x_get() - SKILLS_X_SHIFT, chassis.odom_y_get() + OPEN_FWD, chassis.odom_theta_get());   // back to the frame the rest was made in (that frame is already right)
   auton::fast_stops();
   // matchload 1 -> B1, 2 -> B2, 3 -> B3
   to_loader(0);
