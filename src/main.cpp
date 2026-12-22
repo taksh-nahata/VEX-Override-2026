@@ -122,6 +122,8 @@ void initialize() {
 }
 
 void disabled() {
+  auton::lift_when_cancel();   // a field "disable" kills the auton mid-run: end its replay log so it is saved
+  recorder::replay_end();
   while (true) {
     cycle_auton_selection();
     pros::delay(50);
@@ -236,10 +238,28 @@ void opcontrol() {
     if (!recorder::recording() && !pros::competition::is_connected() && master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_DOWN)) {
       master.print(2, 0, "RUNNING AUTON");
       std::uint32_t t0 = pros::millis();
-      autonomous();   // the exact code a match runs (brakes on HOLD, sensors reset), so a test at home is the same as at a comp
+      bool stopped = false;
+      {   // the exact code a match runs (brakes on HOLD, sensors reset), so a test at home is the same as at a comp. in its own task so Y can stop it
+        pros::Task run([] { autonomous(); });
+        while (run.get_state() != pros::E_TASK_STATE_DELETED) {
+          if (master.get_digital(pros::E_CONTROLLER_DIGITAL_Y)) {   // STOP: only the auton ends, the program keeps running and the replay log is still saved
+            stopped = true;
+            run.remove();
+            auton::lift_when_cancel();
+            chassis.pid_targets_reset();
+            chassis.drive_set(0, 0);
+            lift::go_to_height(lift::claw_distance_in());
+            recorder::replay_end();
+            master.print(2, 0, "STOPPED       ");
+            while (master.get_digital(pros::E_CONTROLLER_DIGITAL_Y)) pros::delay(20);
+            break;
+          }
+          pros::delay(20);
+        }
+      }
       chassis.drive_brake_set(pros::E_MOTOR_BRAKE_COAST);
       double secs = (pros::millis() - t0) / 1000.0;
-      master.print(2, 0, "AUTON %.1f s %s", secs, secs > 15 ? "TOO LONG" : "ok");   // a match stops it at 15 s, a test at home does not
+      if (!stopped) master.print(2, 0, "AUTON %.1f s %s", secs, secs > 15 ? "TOO LONG" : "ok");   // a match stops it at 15 s, a test at home does not
     }
 
     // R1 + R2 together: start / stop recording the robot's path (printed over USB when you stop, tools/path_to_auton.py turns it into auton code)
