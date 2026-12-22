@@ -783,10 +783,13 @@ constexpr double LOADER_Y[3] = {0.2, 1.4, 3.2};                     // how deep 
 constexpr double B_X[3] = {41.15, 41.15, 41.15}, B_Y[3] = {32.65, 32.65, 32.65};
 constexpr double B_OPEN[3] = {4.1, 5.2, 13.0}, B_CARRY[3] = {16.4, 17.2, 19.1};
 
+// LIFT_CLEAR: after the pin is dropped the lift goes up this much before anything moves, so the claw does not drag on the goal's rim on the way back out (skills4: it got stuck)
+constexpr double LIFT_CLEAR = 3.5;
 void score_open(double height) {
   lift::move_to(height, 800, 1.5);
-  claw::open();
-  claw::close();   // closes once the open is done, while it backs away
+  claw::release();   // opens and waits until it is open: the pin is out of the claw
+  claw::close();     // closes again while it backs away
+  lift::go_async(height + LIFT_CLEAR);
 }
 
 // the matchload trip, the same every time (skills4: the old sidestep loop zigzagged for 6 s and the pocket was entered crooked):
@@ -846,9 +849,7 @@ void skills_auton() {
   chassis.pid_odom_set({{7.9_in, 15.9_in}, ez::fwd, 80}, true);
   chassis.pid_wait();
   align::fix();
-  lift::move_to(4.2, 800, 1.5);
-  claw::open();
-  claw::close();
+  score_open(4.2);
   chassis.pid_odom_set({{-6.4_in, 15.2_in}, ez::rev, 90}, true);
   chassis.pid_wait();
   align::fix();
@@ -867,9 +868,7 @@ void skills_auton() {
   chassis.pid_odom_set({{{13.7_in, 30.8_in}, ez::fwd, 100},
                         {{14.34_in, 22.78_in}, ez::fwd, 70}}, true);
   chassis.pid_wait();
-  lift::move_to(5.4, 800, 1.5);
-  claw::open();
-  claw::close();
+  score_open(5.4);
   chassis.pid_odom_set({{14.8_in, 40.5_in}, ez::rev, 90}, true);
   chassis.pid_wait();
   auton::lift_when(14.8, 41.2, 2);
@@ -888,9 +887,7 @@ void skills_auton() {
                         {{21.97_in, 16.28_in}, ez::fwd, 70}}, true);
   chassis.pid_wait();
   align::fix();
-  lift::move_to(15, 800, 1.5);
-  claw::open();
-  claw::close();
+  score_open(15);
   auton::fast_stops();
   // matchload 1 -> B1, 2 -> B2, 3 -> B3
   to_loader(0);
@@ -902,9 +899,10 @@ void skills_auton() {
   to_loader(2);
   to_goal_B(2);
   lift::move_to(B_OPEN[2], 800, 1.5);
-  claw::open();   // the claw stays open from here
+  claw::release();   // the claw stays open from here
+  lift::go_async(B_OPEN[2] + LIFT_CLEAR);
+  auton::lift_when(45.5, 24.0, 2.3, 3.0);   // down again once it is back out of the goal
   // finish: back out, up the lane, along the top wall, down the middle line (claw open, lift low, as recorded)
-  lift::go_async(2.3);
   chassis.pid_odom_set({{49.6_in, 17.0_in}, ez::rev, 110}, true);
   chassis.pid_wait();
   chassis.pid_turn_set(0_deg, 100);
