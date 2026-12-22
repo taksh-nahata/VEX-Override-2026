@@ -768,17 +768,16 @@ void eleventh_auton() {
   claw::open();
 }
 
-// ---- skills (skills1.csv, 12-21) ---------------------------------------------------------------------------------------------------------------------------------------
-// start {62.4, 10.4, 270}. everything is odom inches from that start. the recording drifted 7-10 in sideways from the first matchload on, so the loader and goal-B
-// points are the recorded ones corrected by the wall sensors at the marks (tools/path_to_auton.py), not the raw recorded numbers.
-// goal A (field 46.6, 23.3) takes 4 scores, goal B (23.3, 46.6) takes 4 scores. each goal's stack grows, so the open height does too: 4.4 / 5.3 / 11.8 / 18.7 in.
-// the five loader pickups are in the corner at the end of the lane x = 48.4 (they sit a bit deeper each time: LOADER_Y).
+// ---- skills (skills2.csv, 12-21) ---------------------------------------------------------------------------------------------------------------------------------------
+// start {62.4, 10.4, 270}. everything is odom inches from that start. 6 scores: 3 on goal A like the left auton (the last two from pins, P1 and P2), then 3 matchloads from the
+// corner, each scored on goal B. the recording drifted 4-9 in at the end of the run, so the points are the recorded ones moved by what the wall sensors said at the marks
+// (tools/path_to_auton.py), not the raw recorded numbers. every goal's stack grows, so the open height does too (A 4.5 / 5.3 / 11.8, B 4.1 / 5.2 / 13.0).
+// after the last score it drives up the lane, along the top wall and down the middle line, claw open and low, as recorded.
 namespace {
-constexpr double LANE_X = 48.4;                                       // the lane to the loader, odom x
-constexpr double LANE_Y_A = 16.2;                                     // where the lane meets the goal-A row
-constexpr double LOADER_Y[5] = {7.3, 6.4, 3.1, 2.9, 1.0};             // how deep the claw has to go for loader pickup 1..5
-constexpr double B_X = 39.7, B_Y = 30.6;                              // goal B stop, wall-checked in the recording (tip 0.6 in from the goal)
-constexpr double B_MID_X = 44.4, B_MID_Y = 22.5;                      // 8 in before it, on the way in from the lane
+constexpr double LANE_X = 48.6;                                     // the lane to the loader corner, odom x
+constexpr double LOADER_Y[3] = {0.2, 1.4, 3.2};                     // how deep the claw goes for loader pickup 1..3 (it sits deeper in the first ones)
+constexpr double B_X[3] = {38.7, 40.5, 41.0}, B_Y[3] = {25.6, 29.6, 32.6};   // goal B stops: each one a little deeper as the stack grows
+constexpr double B_OPEN[3] = {4.1, 5.2, 13.0}, B_CARRY[3] = {16.4, 17.2, 19.1};
 
 void score_open(double height) {
   lift::move_to(height, 800, 1.5);
@@ -786,24 +785,10 @@ void score_open(double height) {
   claw::close();   // closes once the open is done, while it backs away
 }
 
-// from the loader pocket to a stop at goal A (row y 16): backs out down the lane, turns, drives in
-void loader_to_A(double carry, double goal_x, double goal_y, double height) {
-  lift::go_async(carry);
-  chassis.pid_odom_set({{LANE_X * 1_in, LANE_Y_A * 1_in}, ez::rev, 110}, true);
-  chassis.pid_wait();
-  chassis.pid_turn_set(267_deg, 100);
-  chassis.pid_wait_quick_chain();
-  auton::lift_when(goal_x, goal_y, height, 8);
-  chassis.pid_odom_set({{{(goal_x + 8) * 1_in, goal_y * 1_in}, ez::fwd, 110},
-                        {{goal_x * 1_in, goal_y * 1_in}, ez::fwd, 70}}, true);
-  chassis.pid_wait();
-  score_open(height);
-}
-
-// from goal A (robot facing -x) to the loader: backs out along the row to the lane, turns to face the loader, drives in and grabs
-void A_to_loader(int n) {
+// from the stop at goal A (robot facing -x) to the loader corner: reverses along the row to the lane, turns to face the loader, drives in and grabs
+void A_to_loader(double from_x, double from_y, int n) {
   lift::go_async(2.1);
-  chassis.pid_odom_set({{LANE_X * 1_in, LANE_Y_A * 1_in}, ez::rev, 110}, true);
+  chassis.pid_odom_set({{LANE_X * 1_in, from_y * 1_in}, ez::rev, 110}, true);
   chassis.pid_wait();
   chassis.pid_turn_set(180_deg, 100);
   chassis.pid_wait_quick_chain();
@@ -813,26 +798,27 @@ void A_to_loader(int n) {
   align::fix();
   claw::grab(450);
   claw::keep_closing();
+  (void)from_x;
 }
 
-// from the loader pocket to the stop at goal B
-void loader_to_B(double carry, double height) {
-  lift::go_async(carry);
-  chassis.pid_odom_set({{(LANE_X - 0.4) * 1_in, 16 * 1_in}, ez::rev, 110}, true);
+// from the loader corner to the stop at goal B number n
+void loader_to_B(int n) {
+  lift::go_async(B_CARRY[n]);
+  chassis.pid_odom_set({{(LANE_X - 0.5) * 1_in, 13 * 1_in}, ez::rev, 110}, true);
   chassis.pid_wait();
-  chassis.pid_turn_set({B_X * 1_in, B_Y * 1_in}, ez::fwd, 100);
+  chassis.pid_turn_set({B_X[n] * 1_in, B_Y[n] * 1_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(B_X, B_Y, height, 8);
-  chassis.pid_odom_set({{{B_MID_X * 1_in, B_MID_Y * 1_in}, ez::fwd, 110},
-                        {{B_X * 1_in, B_Y * 1_in}, ez::fwd, 70}}, true);
+  double dx = B_X[n] - (LANE_X - 0.5), dy = B_Y[n] - 13, d = std::hypot(dx, dy);
+  auton::lift_when(B_X[n], B_Y[n], B_OPEN[n], 8);
+  chassis.pid_odom_set({{{(B_X[n] - 8 * dx / d) * 1_in, (B_Y[n] - 8 * dy / d) * 1_in}, ez::fwd, 110},
+                        {{B_X[n] * 1_in, B_Y[n] * 1_in}, ez::fwd, 70}}, true);
   chassis.pid_wait();
-  score_open(height);
 }
 
-// from the goal-B stop to the loader: backs out 7 in, turns to the lane, drives in and grabs
-void B_to_loader(int n) {
+// from the stop at goal B to the loader corner: backs out 7 in, turns to the lane, drives in and grabs
+void B_to_loader(int from, int n) {
   lift::go_async(2.1);
-  chassis.pid_odom_set({{(B_X + 3.6) * 1_in, (B_Y - 6.2) * 1_in}, ez::rev, 100}, true);
+  chassis.pid_odom_set({{(B_X[from] + 3.6) * 1_in, (B_Y[from] - 6.2) * 1_in}, ez::rev, 100}, true);
   chassis.pid_wait();
   chassis.pid_turn_set({LANE_X * 1_in, 13 * 1_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
@@ -853,63 +839,76 @@ void skills_auton() {
   auton::flip_toggles();   // waits until the toggles are the color picked in the auton list
   claw::grab(50);
   claw::keep_closing();
-  auton::lift_when(0, 0, 9.5);
-  // A1: start -> lead -> turn -> straight in (the same as the left 3-pin auton's first goal)
-  chassis.pid_odom_set({{1.4_in, 7.4_in}, ez::fwd, 90}, true);
+  auton::lift_when(0, 0, 9.8);
+  // A1 (field: facing east at the goal)
+  chassis.pid_odom_set({{0.3_in, 13.8_in}, ez::fwd, 90}, true);
   chassis.pid_wait();
-  chassis.pid_turn_set({8.7_in, 10.8_in}, ez::fwd, 100);
+  chassis.pid_turn_set({10.0_in, 15.4_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(8.7, 10.8, 4.4, 5);
-  chassis.pid_odom_set({{8.7_in, 10.8_in}, ez::fwd, 80}, true);
+  auton::lift_when(10.0, 15.4, 4.5, 5);
+  chassis.pid_odom_set({{10.0_in, 15.4_in}, ez::fwd, 80}, true);
   chassis.pid_wait();
-  score_open(4.4);
-  chassis.pid_odom_set({{3.4_in, 7.9_in}, ez::rev, 90}, true);
+  score_open(4.5);
+  // back out wide (the goal is right next to the robot), then P1
+  chassis.pid_odom_set({{-5.0_in, 14.0_in}, ez::rev, 90}, true);
   chassis.pid_wait();
-  // P1: pin at the top of the field, then A2
   lift::go_async(2.1);
-  chassis.pid_turn_set({14.7_in, 31.6_in}, ez::fwd, 100);
+  chassis.pid_turn_set({18.9_in, 36.5_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{{14.7_in, 31.6_in}, ez::fwd, 110},
-                        {{18.3_in, 38.7_in}, ez::fwd, 35}}, true);
+  chassis.pid_odom_set({{{12.0_in, 29.0_in}, ez::fwd, 110},
+                        {{18.9_in, 36.5_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
-  chassis.pid_turn_set({18.3_in, 26.3_in}, ez::fwd, 100);
-  lift::go_async(18.8);
+  // A2
+  chassis.pid_turn_set({17.8_in, 20.0_in}, ez::fwd, 100);
+  lift::go_async(16.9);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(18.3, 26.3, 5.3, 6);
-  chassis.pid_odom_set({{{18.3_in, 32.0_in}, ez::fwd, 100},
-                        {{18.3_in, 26.3_in}, ez::fwd, 70}}, true);
+  auton::lift_when(17.8, 20.0, 5.3, 8);
+  chassis.pid_odom_set({{{17.9_in, 28.0_in}, ez::fwd, 100},
+                        {{17.8_in, 20.0_in}, ez::fwd, 70}}, true);
   chassis.pid_wait();
   score_open(5.3);
-  // P2, then A3
-  chassis.pid_odom_set({{18.3_in, 32.3_in}, ez::rev, 90}, true);
+  // P2
+  chassis.pid_odom_set({{17.9_in, 34.0_in}, ez::rev, 90}, true);
   chassis.pid_wait();
   lift::go_async(2.1);
-  chassis.pid_turn_set({35.0_in, 23.5_in}, ez::fwd, 100);
+  chassis.pid_turn_set({36.9_in, 19.2_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
-  chassis.pid_odom_set({{{35.0_in, 23.5_in}, ez::fwd, 110},
-                        {{40.3_in, 18.1_in}, ez::fwd, 35}}, true);
+  chassis.pid_odom_set({{{36.9_in, 19.2_in}, ez::fwd, 110},
+                        {{42.6_in, 13.5_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
-  chassis.pid_turn_set({28.5_in, 16.2_in}, ez::fwd, 100);
-  lift::go_async(20.9);
+  // A3
+  chassis.pid_turn_set({27.0_in, 15.5_in}, ez::fwd, 100);
+  lift::go_async(25.0);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(28.5, 16.2, 11.7, 6);
-  chassis.pid_odom_set({{28.5_in, 16.2_in}, ez::fwd, 80}, true);
+  auton::lift_when(27.0, 15.5, 11.8, 8);
+  chassis.pid_odom_set({{27.0_in, 15.5_in}, ez::fwd, 80}, true);
   chassis.pid_wait();
-  score_open(11.7);
-  // matchload 1 -> A4
-  A_to_loader(0);
-  loader_to_A(30.3, 29.4, 15.7, 18.5);
-  // matchload 2 -> B5, 3 -> B6, 4 -> B7, 5 -> B8
-  A_to_loader(1);
-  loader_to_B(11.9, 4.2);
-  B_to_loader(2);
-  loader_to_B(14.1, 5.3);
-  B_to_loader(3);
-  loader_to_B(20.6, 11.8);
-  B_to_loader(4);
-  loader_to_B(24.8, 18.9);
+  score_open(11.8);
+  // matchload 1 -> B1, 2 -> B2, 3 -> B3
+  A_to_loader(27.0, 15.5, 0);
+  loader_to_B(0);
+  score_open(B_OPEN[0]);
+  B_to_loader(0, 1);
+  loader_to_B(1);
+  score_open(B_OPEN[1]);
+  B_to_loader(1, 2);
+  loader_to_B(2);
+  lift::move_to(B_OPEN[2], 800, 1.5);
+  claw::open();   // the claw stays open from here
+  // finish: back out, up the lane, along the top wall, down the middle line (claw open, lift low, as recorded)
+  lift::go_async(2.3);
+  chassis.pid_odom_set({{48.2_in, 17.0_in}, ez::rev, 110}, true);
+  chassis.pid_wait();
+  chassis.pid_turn_set(0_deg, 100);
+  chassis.pid_wait_quick_chain();
+  chassis.pid_odom_set({{48.6_in, 61.0_in}, ez::fwd, 110}, true);
+  chassis.pid_wait();
+  chassis.pid_turn_set(267_deg, 100);
+  chassis.pid_wait();
+  chassis.pid_odom_set({{8.3_in, 62.0_in}, ez::fwd, 90}, true);
+  chassis.pid_wait();
 }
