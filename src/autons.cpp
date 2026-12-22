@@ -779,12 +779,13 @@ constexpr double SKILLS_X_SHIFT = 3.0;
 // tuning, in inches, in the odom frame (X = up the field = odom y, Y = across = odom x). skills7 feedback: pickup 1 and score 2 were too short in X, goal B stops needed more X
 constexpr double P1_X = 4.0;      // pickup 1 and score 2 further up the field
 constexpr double B_X_ADD = 3.5;   // goal B stops further up the field
+constexpr double B_Y_ADD = 0.5;   // goal B stops further across (odom x, toward the top wall)
 constexpr double TOGGLE_X = 57.0, TOGGLE_Y = 63.0;   // odom (after the shift) of the robot against the top-wall toggle; skills2 by hand: x 59.2 unshifted = 56.2, y 63.7
 constexpr double LANE_X = 52.0;                                     // the lane to the loader corner, odom x: field y 58.4 (3.75 in from the top wall, sensor 8 in from the center) minus the start y 8.4, same start as tenth_auton
 constexpr double LOADER_Y[3] = {0.2, 1.4, 3.2};                     // how deep the claw goes for loader pickup 1..3 (it sits deeper in the first ones)
 // goal B stops from the field CAD, not the hand-pushed recording (its first two stops were 7 and 3 in short of the goal): the claw tip 7.06 in from the goal center, which is how far the
 // left auton stops from goal A (verified), along the line from the lane to the goal: goal B (23.32, 46.64) -> field (29.75, 49.55) -> odom (41.15, 32.65). all three the same
-constexpr double B_X[3] = {41.15, 41.15, 41.15}, B_Y[3] = {32.65 + B_X_ADD, 32.65 + B_X_ADD, 32.65 + B_X_ADD};
+constexpr double B_X[3] = {41.15 + B_Y_ADD, 41.15 + B_Y_ADD, 41.15 + B_Y_ADD}, B_Y[3] = {32.65 + B_X_ADD, 32.65 + B_X_ADD, 32.65 + B_X_ADD};
 constexpr double B_OPEN[3] = {4.1, 5.2, 13.0}, B_CARRY[3] = {16.4, 17.2, 19.1};
 
 // the left auton's own score (skills7: opening, lifting and closing differently from it took the pin back out). used for the first three scores
