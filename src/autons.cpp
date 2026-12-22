@@ -707,7 +707,7 @@ void eleventh_auton() {
   auton::tight_stops(true);
   auton::fast_stops();
   chassis.pid_turn_chain_constant_set(3_deg);
-  toggles::go_to(toggles::RED);   // waits until the toggles are the right color
+  auton::flip_toggles();   // waits until the toggles are the color picked in the auton list (main.cpp)
   claw::grab(50);
   claw::keep_closing();
   auton::lift_when(0, 0, 7.6);
@@ -739,7 +739,7 @@ void eleventh_auton() {
   chassis.pid_wait_quick_chain();
   auton::lift_when(-18.52, 20.84, 6.1, 5);
   chassis.pid_odom_set({{{-16.4_in, 31.6_in}, ez::fwd, 100},
-                        {{-18.52_in, 20.84_in}, ez::fwd, 70}}, true);   // run27: stopped ~3 in short of the goal, so this is 3 in further in
+                        {{-16.52_in, 20.84_in}, ez::fwd, 70}}, true);   // run27: stopped ~3 in short of the goal, so this is 3 in further in
   chassis.pid_wait();
   lift::move_to(6.1, 800, 1.5);
   claw::open();

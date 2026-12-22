@@ -20,6 +20,10 @@ struct AutonOption {
   align::Pose start = {NAN, NAN, NAN};    // where it starts on the field (x, y, heading), for the wall-sensor alignment. path_to_auton.py prints it
 };
 AutonOption auton_options[] = {
+    {"Left 3pin blue", tenth_auton, toggles::BLUE, {62.4, 8.4, 270.0}},   // the competition autons: same path, the color is the toggle it flips to (names fit the 15-char controller line)
+    {"Left 3pin red", tenth_auton, toggles::RED, {62.4, 8.4, 270.0}},
+    {"Right 3pin red", eleventh_auton, toggles::RED, {62.4, -10.4, 270.0}},
+    {"Right 3pin blue", eleventh_auton, toggles::BLUE, {62.4, -10.4, 270.0}},
     {"Left BLUE 3 pin", left_auton_blue_3pin, toggles::BLUE},
     {"Right BLUE 3 pin", right_auton_blue_3pin, toggles::BLUE},
     {"Right rush toggle", right_rush_toggle, toggles::BLUE},
@@ -31,8 +35,6 @@ AutonOption auton_options[] = {
     {"Seventh auton", seventh_auton, toggles::BLUE, {62.2, 10.3, 270.0}},
     {"Eighth auton", eighth_auton, toggles::BLUE, {62.4, 8.4, 270.0}},
     {"Ninth auton", ninth_auton, toggles::BLUE, {62.4, 8.4, 270.0}},
-    {"Tenth auton FAST", tenth_auton, toggles::BLUE, {62.4, 8.4, 270.0}},
-    {"Eleventh auton", eleventh_auton, toggles::BLUE, {62.4, -10.4, 270.0}},
     {"Test drive 48", test_drive_48, toggles::BLUE},
     {"Test odom 48", test_odom_48, toggles::BLUE},
 };
