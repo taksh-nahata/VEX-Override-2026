@@ -850,7 +850,7 @@ void to_goal_B(int n) {
   chassis.pid_odom_set({{LANE_X * 1_in, (chassis.odom_y_get() + LOADER_BACK_IN) * 1_in}, ez::rev, 60}, true);
   chassis.pid_wait();
   pros::delay(LOADER_PAUSE_MS);
-  chassis.pid_odom_set({{LANE_X * 1_in, LANE_Y * 1_in}, ez::rev, 90}, true);
+  chassis.pid_odom_set({{LANE_X * 1_in, LANE_Y * 1_in}, ez::rev, 60}, true);
   chassis.pid_wait();
   chassis.pid_turn_set({B_X[n] * 1_in, B_Y[n] * 1_in}, ez::fwd, 100);           // 5 turn to the goal
   chassis.pid_wait_quick_chain();
@@ -874,24 +874,24 @@ void skills_auton() {
   lift::go_async(9.5);   // raises the lift right away. (lift_when(0, 0, 9.5) waited for the robot to be within 2 in of odom 0,0, and the start pose measured 2.1 in away sometimes: it then only fired from its 6 s timeout)
   // the first three scores are the left 3-pin auton (tenth_auton), point for point: goal A, pin 2 (23,23), goal A, pin 3 (47,47), goal A from the north.
   // skills2 was hand pushed and its pin pickups were 5-8 in off the pins (skills3 missed pin 2), so the verified points are used instead.
-  chassis.pid_odom_set({{-0.1_in, 16_in}, ez::fwd, 90}, true);
+  chassis.pid_odom_set({{-0.1_in, 15.5_in}, ez::fwd, 90}, true);
   chassis.pid_wait();
-  chassis.pid_turn_set({7.9_in, 15.9_in}, ez::fwd, 100);
+  chassis.pid_turn_set({8.9_in, 15.5_in}, ez::fwd, 100);
   chassis.pid_wait_quick_chain();
   auton::lift_when(5.4, 15.9, 5.2);
-  chassis.pid_odom_set({{7.5_in, 15.9_in}, ez::fwd, 80}, true);
+  chassis.pid_odom_set({{8.2_in, 15.5_in}, ez::fwd, 80}, true);
   chassis.pid_wait();
   align::fix();
   score_open(6.2);   // first score only: open, lift the open claw off the pin, then close (score_tenth never raised it)
-  chassis.pid_odom_set({{-6.4_in, 15.2_in}, ez::rev, 90}, true);
+  chassis.pid_odom_set({{-6.4_in, 15.5_in}, ez::rev, 90}, true);
   chassis.pid_wait();
   claw::close();   // backed out and clear of the goal: closes again for the next pickup
   align::fix();
   chassis.pid_turn_set(44_deg, 100);
   chassis.pid_wait_quick_chain();
-  lift::go_async(2.0);   // down to 2 in for the pickup. (the old lift_when(-3.6, 17.5, 2): -3.6 and 17.5 were the odom point it waited for, 2 the height)
-  chassis.pid_odom_set({{{11.3_in, (30.9 + P1_X) * 1_in}, ez::fwd, 100},
-                        {{15.3_in, (37.1 + P1_X) * 1_in}, ez::fwd, 35}}, true);
+  lift::go_async(3.0);   // down to 3 in for the pickup, right away. (the old lift_when(-3.6, 17.5, 3): -3.6 and 17.5 were the odom point it waited for, 3 the height)
+  chassis.pid_odom_set({{{11.65_in, (30.9 + P1_X) * 1_in}, ez::fwd, 100},
+                        {{15.85_in, (37.1 + P1_X) * 1_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
@@ -899,8 +899,8 @@ void skills_auton() {
   lift::go_async(14.2);
   chassis.pid_wait_quick_chain();
   auton::lift_when(14.1, 25.3 + P1_X, 5.4);
-  chassis.pid_odom_set({{{14.7_in, (30.8 + P1_X) * 1_in}, ez::fwd, 100},
-                        {{15.84_in, (22.78 + P1_X) * 1_in}, ez::fwd, 70}}, true);
+  chassis.pid_odom_set({{{14.95_in, (30.8 + P1_X) * 1_in}, ez::fwd, 100},
+                        {{15_in, (11.78 + P1_X) * 1_in}, ez::fwd, 70}}, true);
   chassis.pid_wait();
   score_tenth(5.4);
   chassis.pid_odom_set({{16.8_in, 40.5_in}, ez::rev, 90}, true);
@@ -949,6 +949,7 @@ void skills_auton() {
   chassis.pid_odom_set({{50.0_in, TOGGLE_Y * 1_in}, ez::fwd, 110}, true);
   chassis.pid_wait();
   chassis.pid_turn_set(270_deg, 100);   // -90: the back (the toggle motors) square to the wall
+  lift::go_async(1.65);   // the lift height A gives (go_to_cup_and_pin) while it toggles
   chassis.pid_wait();
   chassis.pid_odom_set({{TOGGLE_X * 1_in, TOGGLE_Y * 1_in}, ez::rev, 50}, true);   // straight back into the wall: TOGGLE_X is a little past it, the wall stops it. skills6 stopped at 54, short, and skewed to 258
   chassis.pid_wait();
