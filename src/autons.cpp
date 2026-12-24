@@ -949,7 +949,6 @@ void skills_auton() {
   chassis.pid_odom_set({{50.0_in, TOGGLE_Y * 1_in}, ez::fwd, 110}, true);
   chassis.pid_wait();
   chassis.pid_turn_set(270_deg, 100);   // -90: the back (the toggle motors) square to the wall
-  lift::go_async(1.65);   // the lift height A gives (go_to_cup_and_pin) while it toggles
   chassis.pid_wait();
   chassis.pid_odom_set({{TOGGLE_X * 1_in, TOGGLE_Y * 1_in}, ez::rev, 50}, true);   // straight back into the wall: TOGGLE_X is a little past it, the wall stops it. skills6 stopped at 54, short, and skewed to 258
   chassis.pid_wait();
