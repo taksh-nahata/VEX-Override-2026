@@ -19,6 +19,7 @@ constexpr double SEEK_GAIN = 25.0;    // speed per inch of error (was 15)
 constexpr int SEEK_SPEED = 110;       // max speed going to a height (was 100)
 constexpr int GRAVITY_HOLD = 15;      // extra push going up
 constexpr double TOLERANCE_IN = 0.4;  // close enough
+constexpr int MIN_SEEK = 30;          // a preset never asks for less power than this while it is still outside the tolerance (the last 0.5 in asked for ~12: it stalled just short of the height)
 constexpr double SEEK_BRAKE = 3.0;    // speed taken off per in/s the lift is already moving toward the height, so momentum doesn't carry it past
 constexpr double IN_PER_DEG = 0.46;   // inches of height per degree of lift travel: the SAME number the height uses (ROT_H_PER_DEG). it was 0.22, half of it, so the brake term was half strength and the lift overshot and swayed (skills6: asked 15 from 23, dipped to 11.5 and came back) it
 constexpr bool LIFT_TRACE = true;     // while an auton runs, prints the raw distance sensor every 10 ms: L,ms,distance_mm,lift_deg,seeking,power_asked,target_in. the sensor is on top of the lift, so the sway shows in it. capture with pros terminal, set false when done
@@ -317,6 +318,7 @@ void update(int stick) {
     if (std::fabs(error) > TOLERANCE_IN) {
       arrived_since = 0;
       double speed_f = error * SEEK_GAIN - vel * SEEK_BRAKE;   // the second part pushes against the motion
+      if (error * speed_f <= 0 || std::fabs(speed_f) < MIN_SEEK) speed_f = error > 0 ? MIN_SEEK : -MIN_SEEK;   // brake and gain cancelled out, or too weak to move it: still goes toward the height
       int speed = std::clamp(static_cast<int>(speed_f), -SEEK_SPEED, SEEK_SPEED);
       move(speed > 0 ? speed + GRAVITY_HOLD : speed);
       return;
