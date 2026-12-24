@@ -815,21 +815,28 @@ void score_open(double height) {
 // when the robot is where LANE_X says), it does not move the robot. the straight drive into the pocket then comes from where the robot really is.
 constexpr double LANE_Y = 16.0;   // how far up the field the robot backs to before turning toward the loader
 
+// the turn to face the loader must end within ~1 deg: the normal turn exit lets 4 deg through. the default is put back after
+void lane_turn(double deg) {
+  chassis.pid_turn_exit_condition_set(80_ms, 0.7_deg, 200_ms, 1.5_deg, 500_ms, 500_ms);
+  chassis.pid_turn_set(deg * 1_deg, 100);
+  chassis.pid_wait();
+  chassis.pid_turn_exit_condition_set(90_ms, 1.5_deg, 250_ms, 4_deg, 500_ms, 500_ms);
+}
+
 void to_loader(int n) {
   lift::go_async(2.1);
   chassis.pid_odom_set({{LANE_X * 1_in, LANE_Y * 1_in}, ez::rev, 110}, true);   // 1 back to the loader's x
   chassis.pid_wait();
   claw::close();   // backed away from the goal (score_open left the claw open): closes for the pickup
-  chassis.pid_turn_set(180_deg, 100);                                           // 2 face the loader, fully settled
-  chassis.pid_wait();
-  if (std::fabs(std::remainder(180.0 - chassis.odom_theta_get(), 360.0)) > 1.0) {   // skills6 settled at 177: square to the pocket matters, one more go
-    chassis.pid_turn_set(180_deg, 90);
-    chassis.pid_wait();
-  }
+  lane_turn(180.0);                                                             // 2 face the loader, within 1 deg
+  if (std::fabs(std::remainder(180.0 - chassis.odom_theta_get(), 360.0)) > 1.0) lane_turn(180.0);   // still off: one more go
   align::fix();
   recorder::event("lane", align::raw_mm(2), chassis.odom_x_get() * 10, chassis.odom_theta_get());   // left sensor mm (3.75 in = 95 mm), odom x, heading
-  chassis.pid_odom_set({{{LANE_X * 1_in, 10 * 1_in}, ez::fwd, 100},             // 3 in, intaking
-                        {{LANE_X * 1_in, LOADER_Y[n] * 1_in}, ez::fwd, 40}}, true);
+  // 3 in, intaking: straight along heading 180. it used to aim at odom x = LANE_X, but the odom x is only roughly the lane (the wall sensor moves it a few inches),
+  // so it steered toward that line on the way in and went in tilted (first matchload, every run)
+  chassis.pid_drive_set((chassis.odom_y_get() - 10.0) * 1_in, 100);
+  chassis.pid_wait_quick_chain();
+  chassis.pid_drive_set((10.0 - LOADER_Y[n]) * 1_in, 40);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();
@@ -881,7 +888,7 @@ void skills_auton() {
   align::fix();
   chassis.pid_turn_set(44_deg, 100);
   chassis.pid_wait_quick_chain();
-  auton::lift_when(-3.6, 17.5, 2);
+  lift::go_async(2.0);   // down to 2 in for the pickup. (the old lift_when(-3.6, 17.5, 2): -3.6 and 17.5 were the odom point it waited for, 2 the height)
   chassis.pid_odom_set({{{11.3_in, (30.9 + P1_X) * 1_in}, ez::fwd, 100},
                         {{15.3_in, (37.1 + P1_X) * 1_in}, ez::fwd, 35}}, true);
   chassis.pid_wait();
