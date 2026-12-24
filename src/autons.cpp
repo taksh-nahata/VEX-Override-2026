@@ -783,6 +783,7 @@ constexpr double B_Y_ADD = 0.25;   // goal B stops further across (odom x, towar
 constexpr double TOGGLE_X = 57.0, TOGGLE_Y = 63.0;   // odom (after the shift) of the robot against the top-wall toggle; skills2 by hand: x 59.2 unshifted = 56.2, y 63.7
 constexpr double LOADER_BACK_IN = 2.0;   // first short back-out of the loader (in), then a pause, then the rest
 constexpr int LOADER_PAUSE_MS = 300;
+constexpr int LOADER_IN_SPEED = 55, LOADER_IN_SPEED_END = 30;   // driving into the loader (was 100 and 40: it rammed it)
 constexpr double LANE_X = 52.0;                                     // the lane to the loader corner, odom x: field y 58.4 (3.75 in from the top wall, sensor 8 in from the center) minus the start y 8.4, same start as tenth_auton
 constexpr double LOADER_Y[3] = {0.2, 1.4, 3.2};                     // how deep the claw goes for loader pickup 1..3 (it sits deeper in the first ones)
 // goal B stops from the field CAD, not the hand-pushed recording (its first two stops were 7 and 3 in short of the goal): the claw tip 7.06 in from the goal center, which is how far the
@@ -834,9 +835,9 @@ void to_loader(int n) {
   recorder::event("lane", align::raw_mm(2), chassis.odom_x_get() * 10, chassis.odom_theta_get());   // left sensor mm (3.75 in = 95 mm), odom x, heading
   // 3 in, intaking: straight along heading 180. it used to aim at odom x = LANE_X, but the odom x is only roughly the lane (the wall sensor moves it a few inches),
   // so it steered toward that line on the way in and went in tilted (first matchload, every run)
-  chassis.pid_drive_set((chassis.odom_y_get() - 10.0) * 1_in, 100);
+  chassis.pid_drive_set((chassis.odom_y_get() - 10.0) * 1_in, LOADER_IN_SPEED);
   chassis.pid_wait_quick_chain();
-  chassis.pid_drive_set((10.0 - LOADER_Y[n]) * 1_in, 40);
+  chassis.pid_drive_set((10.0 - LOADER_Y[n]) * 1_in, LOADER_IN_SPEED_END);
   chassis.pid_wait();
   claw::grab(450);
   claw::keep_closing();

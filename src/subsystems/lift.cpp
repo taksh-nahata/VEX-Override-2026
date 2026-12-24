@@ -299,8 +299,18 @@ void update(int stick) {
   static double vel = 0;
   static std::uint32_t arrived_since = 0;
   std::uint32_t now = pros::millis();
-  std::int32_t rv = rotation.get_velocity();   // centidegrees per second, + is up
-  vel = rv == PROS_ERR ? 0 : vel * 0.6 + 0.4 * (rv / 100.0 * in_per_deg);
+  // the speed now comes from the distance sensor itself, only at the moments its reading changes (height change / time since the last change), so it does not depend on the
+  // rotation sensor's degrees-per-inch (a wrong one weakened the brake and the lift went past 2 in down to 0). between changes it decays instead of reading 0
+  static double last_h = height_in;
+  static std::uint32_t last_t = now;
+  if (std::fabs(height_in - last_h) > 0.02) {
+    double v = (height_in - last_h) / std::max<std::uint32_t>(now - last_t, 10) * 1000.0;
+    vel = vel * 0.6 + 0.4 * std::clamp(v, -40.0, 40.0);
+    last_h = height_in; last_t = now;
+  } else if (now - last_t > 120) {
+    vel *= 0.8;
+    last_t = now;
+  }
 
   if (homing && sees_something) {
     double error = target_in - height_in;
