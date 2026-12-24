@@ -289,7 +289,7 @@ void opcontrol() {
 
     // toggles: L2 runs both toggle motors until their color sensors see red (always red in driver control), hold UP turns the right one by hand
     if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_L2)) {
-      lift::go_to_cup_and_pin();   // same height as A while toggling
+      lift::go_to_height(4.1);   // preset B (3.6) + 0.5 in while toggling
       toggles::set_color(toggles::RED);
       toggles::run();
     }
