@@ -25,19 +25,6 @@ AutonOption auton_options[] = {
     {"Right 3pin red", eleventh_auton, toggles::RED, {62.4, -10.4, 270.0}},
     {"Right 3pin blue", eleventh_auton, toggles::BLUE, {62.4, -10.4, 270.0}},
     {"Skills 1", skills_auton, toggles::RED, {62.4, 8.4, 270.0}},   // 60 s skills: 3 scores like the left auton, then matchloads from the corner
-    {"Left BLUE 3 pin", left_auton_blue_3pin, toggles::BLUE},
-    {"Right BLUE 3 pin", right_auton_blue_3pin, toggles::BLUE},
-    {"Right rush toggle", right_rush_toggle, toggles::BLUE},
-    {"Recorded left", recorded_left, toggles::BLUE},
-    {"Recorded right", recorded_right, toggles::BLUE},
-    {"Fourth auton", fourth_auton, toggles::BLUE, {62.2, 8.3, 270.0}},
-    {"Fifth auton", fifth_auton, toggles::BLUE, {62.1, 10.9, 270.0}},
-    {"Sixth auton", sixth_auton, toggles::BLUE, {62.3, 10.3, 270.0}},
-    {"Seventh auton", seventh_auton, toggles::BLUE, {62.2, 10.3, 270.0}},
-    {"Eighth auton", eighth_auton, toggles::BLUE, {62.4, 8.4, 270.0}},
-    {"Ninth auton", ninth_auton, toggles::BLUE, {62.4, 8.4, 270.0}},
-    {"Test drive 48", test_drive_48, toggles::BLUE},
-    {"Test odom 48", test_odom_48, toggles::BLUE},
 };
 constexpr int AUTON_COUNT = sizeof(auton_options) / sizeof(auton_options[0]);
 int auton_index = 0;
@@ -218,7 +205,7 @@ void debug_screen() {   // one labeled fact per row, plain words. row 2 is the s
 }
 
 void opcontrol() {
-  chassis.drive_brake_set(pros::E_MOTOR_BRAKE_COAST);
+  chassis.drive_brake_set(pros::E_MOTOR_BRAKE_HOLD);   // active brakes while driving
   toggles::set_color(toggles::RED);   // driver control is always red (an auton leaves it on its own color)
 
   //lift::go_to_pin();
@@ -261,7 +248,7 @@ void opcontrol() {
           pros::delay(20);
         }
       }
-      chassis.drive_brake_set(pros::E_MOTOR_BRAKE_COAST);
+      chassis.drive_brake_set(pros::E_MOTOR_BRAKE_HOLD);   // active brakes while driving
       double secs = (pros::millis() - t0) / 1000.0;
       if (!stopped) master.print(2, 0, "AUTON %.1f s %s", secs, secs > 15 ? "TOO LONG" : "ok");   // a match stops it at 15 s, a test at home does not
     }
