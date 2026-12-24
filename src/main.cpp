@@ -19,13 +19,11 @@ struct AutonOption {
   toggles::Color color = toggles::RED;   // the toggle color this auton flips to
   align::Pose start = {NAN, NAN, NAN};    // where it starts on the field (x, y, heading), for the wall-sensor alignment. path_to_auton.py prints it
 };
-void driver_skills_noop() {}   // "Driver skills": no autonomous, the difference is at the start of opcontrol
 AutonOption auton_options[] = {
     {"Left 3pin blue", tenth_auton, toggles::BLUE, {62.4, 8.4, 270.0}},   // the competition autons: same path, the color is the toggle it flips to (names fit the 15-char controller line)
     {"Left 3pin red", tenth_auton, toggles::RED, {62.4, 8.4, 270.0}},
     {"Right 3pin red", eleventh_auton, toggles::RED, {62.4, -10.4, 270.0}},
     {"Right 3pin blue", eleventh_auton, toggles::BLUE, {62.4, -10.4, 270.0}},
-    {"Driver skills", driver_skills_noop, toggles::RED},   // pick this one for driver skills: opcontrol starts by toggling to red and raising the lift to preset B
     {"Skills 1", skills_auton, toggles::RED, {62.4, 8.4, 270.0}},   // 60 s skills: 3 scores like the left auton, then matchloads from the corner
 };
 constexpr int AUTON_COUNT = sizeof(auton_options) / sizeof(auton_options[0]);
@@ -210,10 +208,10 @@ void opcontrol() {
   chassis.drive_brake_set(pros::E_MOTOR_BRAKE_HOLD);   // active brakes while driving
   toggles::set_color(toggles::RED);   // driver control is always red (an auton leaves it on its own color)
 
-  if (auton_options[auton_index].fn == driver_skills_noop) {   // the driver skills program: starts already toggling to red, with the lift at preset B (button B's height)
-    toggles::run();
-    lift::go_to_pin();
-  }
+#ifdef DRIVER_SKILLS   // the slot 2 program (tools/upload_driver_skills.ps1): the same code, but opcontrol starts already toggling to red with the lift at preset B + 0.5 in
+  toggles::run();
+  lift::go_to_height(4.1);
+#endif
   while (true) {
     cycle_auton_selection();
     drive_with_anti_tip();

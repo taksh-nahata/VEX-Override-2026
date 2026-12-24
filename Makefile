@@ -17,6 +17,9 @@ WARNFLAGS+=
 # debugger attached to it, so it only made objects bigger and rebuilds slower.
 EXTRA_CFLAGS=-g0
 EXTRA_CXXFLAGS=-g0 -Wno-deprecated-enum-enum-conversion
+ifdef DRIVER_SKILLS   # tools/upload_driver_skills.ps1: the driver skills program (slot 2) is this same code built with DRIVER_SKILLS defined
+EXTRA_CXXFLAGS+=-DDRIVER_SKILLS
+endif
 
 # Set to 1 to enable hot/cold linking
 # 0 = one single binary. hot/cold (1) gave a black Brain screen on kernel 4.2.3 + EZ 4 beta 7 (12-12). no trailing comment on the next line: make counts the spaces
