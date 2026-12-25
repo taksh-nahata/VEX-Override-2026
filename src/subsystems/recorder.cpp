@@ -236,7 +236,8 @@ void initialize() {
       bool tap = pros::screen::touch_status().touch_status == pros::E_TOUCH_PRESSED;
       if (!active && ((tap && !touched) || send_request)) {
         send_request = false;
-        if (count == 0) link_test();   // nothing recorded yet: the one-time test of the USB link
+        if (testbot::has_data()) testbot::print();   // the TEST run's results (until the next reboot)
+        else if (count == 0) link_test();   // nothing recorded yet: the one-time test of the USB link
         else send();
       }
       touched = tap;

@@ -26,5 +26,11 @@ extern const toggles::Color planned_color;
 void skills_auton();     // 60 s skills routine from skills1.csv: 8 scores, 5 corner matchloads (12-21)
 void tenth_auton();   // ninth_auton's route, faster: all three scores in under 15 s
 void ninth_auton();   // generated from run16.csv: three scores and three pickups (12-21)
+void test_auton();   // src/testbot.cpp: the guided measuring run
+namespace testbot {
+bool has_data();
+void print();   // over USB
+void stop();    // the run was cut short
+}
 void test_drive_48();   // 48 in accuracy test, tuned drive PID
 void test_odom_48();    // 48 in accuracy test, odom move with tight stops

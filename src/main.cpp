@@ -29,6 +29,7 @@ AutonOption auton_options[] = {
     {"Planned", planned_auton, planned_color, planned_start},   // whatever tools/planner.html last saved
     {"Planned skills", planned_skills_auton, planned_skills_color, planned_skills_start},
     {"Skills 1", skills_auton, toggles::RED, {62.4, 8.4, 270.0}},   // 60 s skills: 3 scores like the left auton, then matchloads from the corner
+    {"TEST", test_auton},   // src/testbot.cpp: press DOWN and follow the controller screen
 };
 constexpr int AUTON_COUNT = sizeof(auton_options) / sizeof(auton_options[0]);
 int auton_index = 0;
@@ -48,6 +49,7 @@ void run_selected_auton() {
   auton_options[auton_index].fn();
   lift::trace(false);
   auton::lift_when_cancel();
+  align::track(false);
   align::snap_end();
   recorder::replay_end();
 }
@@ -114,6 +116,7 @@ void initialize() {
 
 void disabled() {
   auton::lift_when_cancel();   // a field "disable" kills the auton mid-run: end its replay log so it is saved
+  align::track(false);
   recorder::replay_end();
   while (true) {
     cycle_auton_selection();
@@ -246,6 +249,8 @@ void opcontrol() {
             claw::stop();                 // the claw and the lift stay where they are, the driver has them again
             lift::stop();
             recorder::replay_end();
+            align::track(false);
+            testbot::stop();
             master.print(2, 0, "STOPPED       ");
             while (master.get_digital(pros::E_CONTROLLER_DIGITAL_Y)) pros::delay(20);
             break;
@@ -255,7 +260,7 @@ void opcontrol() {
       }
       chassis.drive_brake_set(pros::E_MOTOR_BRAKE_HOLD);   // active brakes while driving
       double secs = (pros::millis() - t0) / 1000.0;
-      if (!stopped) master.print(2, 0, "AUTON %.1f s %s", secs, secs > 15 ? "TOO LONG" : "ok");   // a match stops it at 15 s, a test at home does not
+      if (!stopped && auton_options[auton_index].fn != test_auton) master.print(2, 0, "AUTON %.1f s %s", secs, secs > 15 ? "TOO LONG" : "ok");   // a match stops it at 15 s, a test at home does not
     }
 
     // R1 + R2 together: start / stop recording the robot's path (printed over USB when you stop, tools/path_to_auton.py turns it into auton code)
