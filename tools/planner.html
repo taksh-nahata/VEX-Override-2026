@@ -103,7 +103,7 @@ for (const [sx, sy] of [[1,0],[-1,0],[0,1],[0,-1]]) for (const c of [-A, A]) for
 }
 for (const sx of [-1,1]) for (const sy of [-1,1]) BOXES.push([Math.min(sx*66.46,sx*HALF), Math.max(sx*66.46,sx*HALF), Math.min(sy*56.35,sy*61.18), Math.max(sy*56.35,sy*61.18), 0, 14.1]);
 const FOOT = [[0,3.25,-7.31,-3,-7.54,7.51],[0,3.25,3,7.31,-7.54,7.51],[0,3.25,-3,3,-7.54,4],[3.25,20,-8.1,8.1,-8.05,7.5],[3.25,20,-3,3,-8.05,8.7]];   // z0, z1, x0, x1, y back, y front
-const SENSORS = [[0.25,-6.91,180,4.34],[8.21,-6.54,90,7.29],[-8.02,-6.60,270,7.29]];   // back, right, left: x, y, facing, lens height
+const SENSORS = [[0.25,-6.91,180,3.25],[8.21,-6.54,90,5.875],[-8.02,-6.60,270,5.875]];   // back, right, left: x, y, facing, lens height
 const START = { Left: { x: 62.4, y: 8.4, h: 270 }, Right: { x: 62.4, y: -10.4, h: 270 } };
 
 // matchloaders (side walls) and the toggle in the middle of each wall, from the field CAD

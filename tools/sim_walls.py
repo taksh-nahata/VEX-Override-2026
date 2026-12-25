@@ -24,7 +24,7 @@ def firmware_sensors():
     txt = (HERE.parent / "include" / "globals.hpp").read_text()
     body = txt[txt.index("ALIGN_SENSORS[]"):]
     body = body[:body.index(";")]
-    return [(float(x), float(y), float(d)) for port, x, y, d in re.findall(r"\{(\d+), ([-\d.]+), ([-\d.]+), ([-\d.]+)\}", body) if int(port) > 0]
+    return [(float(x), float(y), float(d)) for port, x, y, d in re.findall(r"\{(\d+), ([-\d.]+), ([-\d.]+), ([-\d.]+)", body) if int(port) > 0]
 
 
 def obstacles():

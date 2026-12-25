@@ -57,8 +57,8 @@ constexpr int PORT_CLAW_DISTANCE = 3;
 // the robot sitting flat against the wall). Two on the same wall would give the heading instead, from the DIFFERENCE of their readings: 1 degree is
 // only 0.1 in of difference per 6 in apart, so they would have to be far apart. Any number from 1 to 3 works. Keep them level, at the height of the wall.
 // positions are where each sensor's lens is, measured from the CAD (robot.step, 2026-12-18). back: port 7, left side: port 19, right side: port 21 (robot (3).step, 2026-12-19).
-struct AlignSensor { int port; double x, y, deg, z; };   // z: the lens height above the FLOOR (the CAD's z + 1.24, its wheel bottoms are at -1.24): it decides whether a ray passes over the cups (6.48 in) at the walls or hits the pins (3.35 to 9.84 in) (field CAD, 2026-12-19)
-constexpr AlignSensor ALIGN_SENSORS[] = {{7, 0.25, -6.91, 180.0, 4.34}, {21, 8.21, -6.54, 90.0, 7.29}, {19, -8.02, -6.60, 270.0, 7.29}};   // back, right side, left side
+struct AlignSensor { int port; double x, y, deg, z; };   // z: the lens height above the FLOOR (measured on the robot with a tape, 2026-12-24): it decides whether a ray at a wall hits the cups (0 to 6.48 in) or the pins (3.35 to 9.84 in) (field CAD)
+constexpr AlignSensor ALIGN_SENSORS[] = {{7, 0.25, -6.91, 180.0, 3.25}, {21, 8.21, -6.54, 90.0, 5.875}, {19, -8.02, -6.60, 270.0, 5.875}};   // back, right side, left side
 constexpr int ALIGN_N = sizeof(ALIGN_SENSORS) / sizeof(ALIGN_SENSORS[0]);
 constexpr bool WALL_SNAP_ON = false;     // while an auton runs or you record, the odom is pulled toward what the wall sensors say whenever the robot is still. OFF: tools/sim_walls.py shows it makes the odom WORSE (pins at the walls, sensor error 0.5 to 1 in is more than the odom drifts). turn it on only if real runs drift more than about 1.5 in
 constexpr double FIELD_HALF_IN = 70.2;   // half the inside wall-to-wall width: 140.4 in portable perimeter, 140.5 in metal (the manual's Appendix A)

@@ -18,7 +18,7 @@ constexpr double OK_IN = 0.5, OK_DEG = 1.5;             // inside this the scree
 constexpr double HOLD[3] = {1e-4, 1e-4, 0.1};   // how hard x, y, heading are held to the expected pose. heading is held hard: a left and a right sensor face opposite ways along one line, so together they can't see heading (it only shows up as noise in y), and the IMU knows it far better
 // LANDMARKS for the START solve: the items on the 4 walls, from the field CAD (Field Assembly.step, 2026-12-19), same as WALL_ITEMS in path_to_auton.py. At each of the 8 spots
 // (23.32 in either side of a wall's middle) there is a block of 3 cups (9.48 wide, 3.15 deep, 0 to 6.48 tall) with a PIN (3.16 wide, 3.02 deep, 3.35 to 9.84 tall) on the
-// middle cup, plus 4 corner match loaders. A ray hits a box only if the sensor's height (AlignSensor::z) is inside the box's height: the side sensors are above the cups, so they see the pins.
+// middle cup, plus 4 corner match loaders. A ray hits a box only if the sensor's height (AlignSensor::z) is inside the box's height: all three sensors sit below the cup tops, so they see the cups.
 constexpr double LM_GATE_IN = 4, LM_MAX_USE_IN = 25, LM_MAX_MOVE_IN = 4;
 struct Box { double x0, x1, y0, y1, z0, z1; };
 static constexpr int N_BOX = 8 * 2 + 4;
@@ -412,8 +412,7 @@ static void track_task() {
       const AlignSensor& s = ALIGN_SENSORS[i];
       double h = f.h * PI / 180, sx = f.x + s.x * std::cos(h) + s.y * std::sin(h), sy = f.y - s.x * std::sin(h) + s.y * std::cos(h);
       double wall = predict(i, f);
-      // anything standing on that wall in the way, at either height the lens could be at (ALIGN_SENSORS z vs the CAD): skip
-      if (cast(sx, sy, dir, true, s.z) < wall - 0.1 || cast(sx, sy, dir, true, s.z - 1.24) < wall - 0.1) continue;
+      if (cast(sx, sy, dir, true, s.z) < wall - 0.1) continue;   // something standing on that wall is in the way
       double Hx = (predict(i, {f.x + 0.01, f.y, f.h}) - wall) / 0.01, Hy = (predict(i, {f.x, f.y + 0.01, f.h}) - wall) / 0.01;
       double sd = 0.6 + 0.04 * std::fmax(0.0, z - 8);   // +-15 mm close, about 5% far
       double PHx = P00 * Hx + P01 * Hy, PHy = P01 * Hx + P11 * Hy, S = Hx * PHx + Hy * PHy + sd * sd, e = z - wall;

@@ -418,8 +418,7 @@ def _wall_boxes():
 
 WALL_ITEMS = _wall_boxes()
 LANDMARKS = WALL_ITEMS   # what solve_pose is given as "circles" for the start solve
-FLOOR_Z = 1.24   # the robot CAD's z = 0 is 1.24 in above the floor (its lowest point, the wheel bottoms, is at -1.24)
-SENSOR_Z = {180: 3.10 + FLOOR_Z, 90: 6.05 + FLOOR_Z, 270: 6.05 + FLOOR_Z}   # lens height above the floor by the way the sensor faces (the CAD); the side sensors clear the cups (6.48) and see the pins
+SENSOR_Z = {180: 3.25, 90: 5.875, 270: 5.875}   # lens height above the floor by the way the sensor faces (measured with a tape); all below the cup tops (6.48)
 LM_GATE, LM_MAX_USE, LM_MAX_MOVE = 4, 25, 4   # in: with the pose already close, a reading must match a landmark within 4 in, and one up to 25 in away is used
 MAX_USE = 20   # in: a reading farther than this is not used. the sensor is about +-15 mm under 200 mm but about 5% above it (3 in at 60 in), worse than the odom
 MAX_START_SHIFT, MAX_START_TURN = 10, 12   # a bigger error than this is not believed or corrected
@@ -458,7 +457,7 @@ def cast(px, py, ang, circles=(), z=3.0):
 
 def predict(s, p, circles=()):   # what a sensor s = (x, y, deg) on the robot reads at field pose p = (x, y, heading)
     h = math.radians(p[2])
-    return cast(p[0] + s[0] * math.cos(h) + s[1] * math.sin(h), p[1] - s[0] * math.sin(h) + s[1] * math.cos(h), p[2] + s[2], circles, SENSOR_Z.get(int(round(s[2])) % 360, 3.0 + FLOOR_Z))
+    return cast(p[0] + s[0] * math.cos(h) + s[1] * math.sin(h), p[1] - s[0] * math.sin(h) + s[1] * math.cos(h), p[2] + s[2], circles, SENSOR_Z.get(int(round(s[2])) % 360, 4.0))
 
 
 def solve_pose(sensors, r, prior, circles=(), gate=None, max_use=None):
