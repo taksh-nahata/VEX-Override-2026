@@ -122,6 +122,9 @@ static void run() {
   hands_on(false);
   zero();
   lift::move_to(2.0, 3000, 0.4);   // off the floor before driving
+  // everything happens 10 in out from the wall behind the start: the back is only ~1 in from it, so turning or curving in there would hit it
+  chassis.pid_drive_set(10_in, 60, true);
+  moved(9, "off_wall");
   chassis.pid_drive_set(24_in, 70, true);
   moved(10, "forward24");
   for (int h : {90, 180, 270, 360}) {
@@ -138,13 +141,12 @@ static void run() {
   moved(14, "fast_forward24");
   chassis.pid_drive_set(-24_in, 110, true);
   moved(15, "fast_back24");
-  chassis.pid_odom_set({{-12_in, 24_in, -45_deg}, ez::fwd, 90}, true);
-  moved(16, "curve_to -12,24,-45");
-  chassis.pid_odom_set({{0_in, 0_in}, ez::rev, 80}, true);
+  chassis.pid_odom_set({{-12_in, 34_in, -45_deg}, ez::fwd, 90}, true);
+  moved(16, "curve_to -12,34,-45");
+  chassis.pid_odom_set({{0_in, 10_in}, ez::rev, 80}, true);
   moved(17, "curve_back");
   chassis.pid_turn_set(0_deg, 70);
   moved(18, "square_up");
-  hands_on(true);
 
   // 3: the lift by itself
   say("lift moving", "stand clear");
@@ -156,6 +158,9 @@ static void run() {
     pros::delay(400);
     end();
   }
+  chassis.pid_drive_set(-10_in, 40, true);   // back to the start spot, lift down
+  moved(19, "back_to_start");
+  hands_on(true);
 
   // 4: the claw, empty and then on a pin (it keeps the pin)
   press_a("claw test:", "keep it EMPTY");
