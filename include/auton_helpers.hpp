@@ -33,8 +33,8 @@ void back_to(double x, double y, int speed = 100);                     // odom: 
 void go_to_facing(double x, double y, double heading_deg, int speed = 100, double handover_in = 2.5);
 
 void wait(int ms);
-void seat(double x, double y);   // after align::fix() moved the odom: drives out the part of the miss that is along the way the robot faces
-void regrab();                   // a missed pickup: backs off and comes in again
+void seat(double x, double y);     // after align::fix() moved the odom: if the robot isn't at x, y after all, goes there (backs off and re-approaches for a sideways miss)
+void regrab(double x, double y);   // a missed pickup at x, y: backs off, re-reads the walls, comes in again 2 in deeper
 void settle(int max_ms = 800);   // after a move: waits until the robot has really stopped moving (use before lowering the lift or dropping something)
 // call right after starting a drive: waits until it has gone travel_in inches (past its speed-up), then starts the lift going (doesn't wait for it).
 // the lift's kick shoves the robot, so it is better done while the robot is cruising than while it speeds up or stops

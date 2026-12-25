@@ -290,10 +290,10 @@ function emit(plan, moves) {
     const pt = q => `{{${q.x} * 1_in, ${q.y} * 1_in}, ${dir}, ${q.speed}}`;
     body.push(names.length === 1 ? `chassis.pid_odom_set(${pt(first)}, true);` : `chassis.pid_odom_set({${names.map(pt).join(",\n                        ")}}, true);`, "chassis.pid_wait();");
     if (m.kind === "score") {
-      if (m.rays.length) body.push(`if (align::fix()) auton::seat(${last.x}, ${last.y});   // the walls correct the odom, then it drives out the miss`);
+      if (m.rays.length) body.push(`if (align::fix()) auton::seat(${last.x}, ${last.y});   // the walls correct the odom, then it moves to where it should be`);
       body.push(`lift::move_to(${m.lift}, 800, 1.5);`, "claw::open();", "claw::close();   // closes once it has backed away");
     } else if (m.kind === "pickup") {
-      body.push(m.s.retry === false ? "claw::grab(450);" : "if (!claw::grab(450)) auton::regrab();   // the claw current says it missed: back off and come in again", "claw::keep_closing();");
+      body.push(m.s.retry === false ? "claw::grab(450);" : `if (!claw::grab(450)) auton::regrab(${last.x}, ${last.y});   // the claw current says it missed: back off and come in again`, "claw::keep_closing();");
       if (m.rays.length) body.push("align::fix();");
     } else if (m.rays.length) body.push("align::fix();   // wall sensors correct the odom before the next move");
   }

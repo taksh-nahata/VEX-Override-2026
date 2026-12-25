@@ -53,15 +53,23 @@ void back_to(double x, double y, int speed) {
 void wait(int ms) { pros::delay(ms); }
 
 void seat(double x, double y) {
-  double h = chassis.odom_theta_get() * M_PI / 180.0;
-  double miss = (x - chassis.odom_x_get()) * std::sin(h) + (y - chassis.odom_y_get()) * std::cos(h);
-  if (std::fabs(miss) > 0.75 && std::fabs(miss) < 4.0) drive(miss, 50);   // under 0.75 in is noise, over 4 in is a bad reading
+  double deg = chassis.odom_theta_get(), h = deg * M_PI / 180.0;
+  double dx = x - chassis.odom_x_get(), dy = y - chassis.odom_y_get();
+  double ahead = dx * std::sin(h) + dy * std::cos(h), side = dx * std::cos(h) - dy * std::sin(h);
+  if (std::hypot(ahead, side) > 4.0) return;   // too big to be drift: a bad reading
+  if (std::fabs(side) > 1.25) {   // it can't step sideways: back off, drive in again on the corrected odom, square up
+    drive(-6, 60);
+    go_to(x, y, 50);
+    turn_to(deg, 60);
+  } else if (std::fabs(ahead) > 0.75) drive(ahead, 50);
 }
 
-void regrab() {
+void regrab(double x, double y) {
+  double h = chassis.odom_theta_get() * M_PI / 180.0;
   claw::close();
-  drive(-4, 60);
-  drive(6, 40);   // 2 in deeper than the first try
+  drive(-6, 60);
+  align::fix();   // a new reading from further back
+  go_to(x + 2 * std::sin(h), y + 2 * std::cos(h), 40);   // 2 in deeper than the first try
   claw::grab(600);
 }
 
