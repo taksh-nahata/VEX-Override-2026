@@ -1,49 +1,87 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>20000Z auton planner</title>
+<title>20000Z planner</title>
 <style>
-  body { font: 13px system-ui, sans-serif; margin: 8px; display: flex; gap: 12px; align-items: flex-start; background: #15171a; color: #ddd; }
-  canvas { background: #5b5f66; cursor: crosshair; flex: none; width: min(55vw, calc(100vh - 20px)); }
-  #side { flex: 1; min-width: 0; }
-  input, select, button { font: inherit; background: #23262b; color: #ddd; border: 1px solid #444; border-radius: 3px; }
-  input[type=number] { width: 52px; }
-  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 0; border-bottom: 1px solid #333; }
-  .row.sel { background: #2b3340; }
-  textarea { width: 100%; height: 300px; font: 11px ui-monospace, Consolas, monospace; background: #0d0e10; color: #cfe3cf; }
-  #warn { color: #ffb454; white-space: pre-line; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font: 14px/1.4 system-ui, sans-serif; background: #0e1014; color: #e7e9ee; height: 100vh; display: grid; grid-template-columns: 1fr 370px; overflow: hidden; }
+  main { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-width: 0; min-height: 0; padding: 14px; }
+  canvas { border-radius: 14px; cursor: crosshair; touch-action: none; }
+  #hint { color: #8b93a3; font-size: 13px; height: 18px; }
+  aside { display: flex; flex-direction: column; background: #161a21; border-left: 1px solid #252b36; min-height: 0; }
+  header, footer { padding: 14px; display: flex; gap: 8px; align-items: center; }
+  header { justify-content: space-between; border-bottom: 1px solid #252b36; }
+  footer { border-top: 1px solid #252b36; }
+  button, select, input { font: inherit; color: inherit; background: #222834; border: 1px solid #313949; border-radius: 8px; padding: 6px 11px; }
+  button { cursor: pointer; }
+  button:hover { border-color: #5a667d; }
+  button.primary { background: #3d7eff; border-color: #3d7eff; font-weight: 600; flex: 1; }
+  .seg { display: flex; }
+  .seg button { border-radius: 0; }
+  .seg button:first-child { border-radius: 8px 0 0 8px; }
+  .seg button:last-child { border-radius: 0 8px 8px 0; }
+  .seg button.on { background: #3a4458; border-color: #6b7891; }
+  .seg button.on.red { background: #c4373c; border-color: #c4373c; }
+  .seg button.on.blue { background: #2f62d9; border-color: #2f62d9; }
+  #time { font-weight: 700; font-size: 20px; font-variant-numeric: tabular-nums; }
+  #time small { font-size: 12px; font-weight: 400; color: #8b93a3; }
+  #steps { flex: 1; overflow-y: auto; padding: 10px; min-height: 0; }
+  .card { background: #1c212b; border: 1px solid #272e3b; border-radius: 10px; margin-bottom: 8px; }
+  .card.sel { border-color: #3d7eff; }
+  .top { display: flex; gap: 10px; align-items: center; padding: 9px 11px; cursor: pointer; }
+  .num { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #0e1014; flex: none; }
+  .title { flex: 1; font-weight: 600; }
+  .title span { display: block; font-weight: 400; font-size: 12px; color: #8b93a3; }
+  .x { background: none; border: 0; color: #6d7585; padding: 2px 6px; }
+  .body { padding: 0 11px 11px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  label { font-size: 12px; color: #8b93a3; display: flex; flex-direction: column; gap: 3px; }
+  label input, label select { width: 100%; color: #e7e9ee; }
+  label.check { flex-direction: row; align-items: center; gap: 6px; }
+  label.check input { width: auto; }
+  .warn { color: #ffb454; font-size: 12px; padding: 0 11px 9px 45px; }
+  .empty { color: #8b93a3; text-align: center; padding: 40px 20px; }
+  details { border-top: 1px solid #252b36; padding: 10px 14px; max-height: 50vh; overflow: auto; }
+  summary { cursor: pointer; color: #8b93a3; }
+  details .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
+  details .grid button { grid-column: span 3; }
+  textarea { width: 100%; height: 160px; margin-top: 10px; font: 11px ui-monospace, Consolas, monospace; background: #0b0d10; color: #bfe3c4; border: 1px solid #272e3b; border-radius: 8px; padding: 8px; }
+  @media (max-width: 800px) { body { grid-template-columns: 1fr; height: auto; overflow: auto; } }
 </style>
-<canvas id="c" width="720" height="720"></canvas>
-<div id="side">
-  <div class="row">
-    <b>Start</b> x<input id="sx" type="number" step="0.1"> y<input id="sy" type="number" step="0.1"> heading<input id="sh" type="number" step="1">
-    name<input id="name" style="width:130px">
-    <label><input id="preload" type="checkbox">preload</label><label><input id="toggle" type="checkbox">flip toggles</label>
-  </div>
-  <div class="row">
-    <b>Robot</b> claw reach<input id="reach" type="number" step="0.1"> score deeper<input id="sdeep" type="number" step="0.1">
-    pickup deeper<input id="pdeep" type="number" step="0.1"> wall/goal buffer<input id="buf" type="number" step="0.25">
-  </div>
-  <div class="row">
-    <button id="undo">Delete last</button><button id="clear">Clear</button><button id="preset">Load tenth_auton route</button>
-    <button id="load">Load from pasted code</button><button id="copy">Copy code</button>
-  </div>
-  <div>Click floor = drive point. Click a goal = score. Click a pin = pickup. Drag a drive point to move it.</div>
+<main><canvas id="c"></canvas><div id="hint"></div></main>
+<aside>
+  <header>
+    <div class="seg" id="color"><button class="red">Red</button><button class="blue">Blue</button></div>
+    <div class="seg" id="side"><button>Left</button><button>Right</button></div>
+    <div id="time"></div>
+  </header>
   <div id="steps"></div>
-  <div id="info"></div>
-  <div id="warn"></div>
-  <textarea id="code" readonly></textarea>
-</div>
+  <details>
+    <summary>Settings and code</summary>
+    <div class="grid">
+      <label>start x<input id="sx" type="number" step="0.1"></label><label>start y<input id="sy" type="number" step="0.1"></label><label>heading<input id="sh" type="number"></label>
+      <label>claw reach<input id="reach" type="number" step="0.1"></label><label>score deeper<input id="sdeep" type="number" step="0.1"></label><label>pickup deeper<input id="pdeep" type="number" step="0.1"></label>
+      <label>safety gap<input id="buf" type="number" step="0.25"></label><label class="check"><input id="preload" type="checkbox">preload</label><label class="check"><input id="toggle" type="checkbox">flip toggles</label>
+      <button id="preset">Load the tenth_auton route</button><button id="load">Load from a // PLAN line</button><button id="copy">Copy code</button>
+    </div>
+    <textarea id="code" readonly></textarea>
+  </details>
+  <footer><button id="play">&#9654; Preview</button><button id="undo">Undo</button><button id="clear">Clear</button><button id="save" class="primary">Save to robot</button></footer>
+</aside>
 <script>
-// ===== geometry: same numbers as tools/path_to_auton.py (field CAD + robot CAD). inches from the field center, +x right, +y up, heading 0 = up, clockwise =====
+// ===== geometry: inches from the field center, +x right, +y up, heading 0 = up, clockwise. same numbers as src/subsystems/align.cpp, globals.hpp and path_to_auton.py =====
 const HALF = 70.2, A = 23.32, B = 46.64, C = 68.63;
 const PINS = [[-A,C],[A,C],[-B,B],[B,B],[-C,A],[-A,A],[0,A],[A,A],[C,A],[-A,0],[A,0],[-C,-A],[-A,-A],[0,-A],[A,-A],[C,-A],[-B,-B],[B,-B],[-A,-C],[A,-C]];
-// [x, y, height, half width, label, color]. 3.25 = alliance goal, 9.12 = neutral goal with its stack, 12.12 = center
-const GOALS = [[A,B,3.25,2.8,"blue","#4a7dff"],[B,A,3.25,2.8,"blue","#4a7dff"],[-A,-B,3.25,2.8,"red","#e5484d"],[-B,-A,3.25,2.8,"red","#e5484d"],
-  [A,-B,9.12,2.8,"neutral","#ccc"],[-B,A,9.12,2.8,"neutral","#ccc"],[B,-A,9.12,2.8,"neutral","#ccc"],[-A,B,9.12,2.8,"neutral","#ccc"],[0,0,12.12,2.8,"center","#999"]];
-const WALLBOX = [];   // [x, y, height, half x, half y]: the cup blocks on the walls and the 4 match loaders
-for (const c of [-A, A]) WALLBOX.push([HALF-1.6,c,9.84,1.6,4.74],[-HALF+1.6,c,9.84,1.6,4.74],[c,HALF-1.6,9.84,4.74,1.6],[c,-HALF+1.6,9.84,4.74,1.6]);
-for (const sx of [-1,1]) for (const sy of [-1,1]) WALLBOX.push([sx*68.33,sy*58.77,14.1,1.87,2.42]);
+// x, y, height, half width, kind. 3.25 = alliance goal, 9.12 = neutral goal with its stack, 12.12 = center
+const GOALS = [[A,B,3.25,2.8,"blue"],[B,A,3.25,2.8,"blue"],[-A,-B,3.25,2.8,"red"],[-B,-A,3.25,2.8,"red"],
+  [A,-B,9.12,2.8,"neutral"],[-B,A,9.12,2.8,"neutral"],[B,-A,9.12,2.8,"neutral"],[-A,B,9.12,2.8,"neutral"],[0,0,12.12,2.8,"center"]];
+const BOXES = [];   // x0, x1, y0, y1, z0, z1: the cups and pins on the walls, and the 4 match loaders
+for (const [sx, sy] of [[1,0],[-1,0],[0,1],[0,-1]]) for (const c of [-A, A]) for (const [depth, width, z0, z1] of [[3.15,9.48,0,6.48],[3.02,3.16,3.35,9.84]]) {
+  const tx = -sy, ty = sx, ax = sx*HALF + tx*(c - width/2), ay = sy*HALF + ty*(c - width/2), bx = sx*(HALF-depth) + tx*(c + width/2), by = sy*(HALF-depth) + ty*(c + width/2);
+  BOXES.push([Math.min(ax,bx), Math.max(ax,bx), Math.min(ay,by), Math.max(ay,by), z0, z1]);
+}
+for (const sx of [-1,1]) for (const sy of [-1,1]) BOXES.push([Math.min(sx*66.46,sx*HALF), Math.max(sx*66.46,sx*HALF), Math.min(sy*56.35,sy*61.18), Math.max(sy*56.35,sy*61.18), 0, 14.1]);
 const FOOT = [[0,3.25,-7.31,-3,-7.54,7.51],[0,3.25,3,7.31,-7.54,7.51],[0,3.25,-3,3,-7.54,4],[3.25,20,-8.1,8.1,-8.05,7.5],[3.25,20,-3,3,-8.05,8.7]];   // z0, z1, x0, x1, y back, y front
+const SENSORS = [[0.25,-6.91,180,4.34],[8.21,-6.54,90,7.29],[-8.02,-6.60,270,7.29]];   // back, right, left: x, y, facing, lens height
+const START = { Left: { x: 62.4, y: 8.4, h: 270 }, Right: { x: 62.4, y: -10.4, h: 270 } };
 
 const R = Math.PI / 180;
 const wrap = a => ((a + 180) % 360 + 360) % 360 - 180;
@@ -51,32 +89,98 @@ const bearing = (p, q) => Math.atan2(q.x - p.x, q.y - p.y) / R;
 const dist = (p, q) => Math.hypot(q.x - p.x, q.y - p.y);
 const unit = h => ({ x: Math.sin(h * R), y: Math.cos(h * R) });
 const move = (p, h, d) => ({ x: p.x + unit(h).x * d, y: p.y + unit(h).y * d });
+const at = (p, h, x, y) => { const f = unit(h), r = unit(h + 90); return { x: p.x + x*r.x + y*f.x, y: p.y + x*r.y + y*f.y }; };   // a robot-frame point on the field
 const toOdom = (st, p) => { const dx = p.x - st.x, dy = p.y - st.y, c = Math.cos(st.h * R), s = Math.sin(st.h * R); return { x: dx * c - dy * s, y: dx * s + dy * c }; };
 
-// how far the footprint at (p, h) is inside a box (separating axes), only for the parts of the robot below the box's top
+// how far the footprint at (p, h) is inside a rectangle (separating axes), only for the parts of the robot below its top
 function overlap(p, h, bx, by, height, hx, hy) {
-  const f = unit(h), r = unit(h + 90);
+  if (Math.abs(p.x - bx) > 13 + hx || Math.abs(p.y - by) > 13 + hy) return 0;
   let worst = 0;
   for (const [z0, , x0, x1, yb, yf] of FOOT) {
     if (z0 >= height) continue;
-    const a = [[x0,yb],[x1,yb],[x1,yf],[x0,yf]].map(([u, v]) => [p.x + u * r.x + v * f.x, p.y + u * r.y + v * f.y]);
-    const b = [[bx-hx,by-hy],[bx+hx,by-hy],[bx+hx,by+hy],[bx-hx,by+hy]];
+    const a = [[x0,yb],[x1,yb],[x1,yf],[x0,yf]].map(([u, v]) => at(p, h, u, v));
+    const b = [[-hx,-hy],[hx,-hy],[hx,hy],[-hx,hy]].map(([u, v]) => ({ x: bx + u, y: by + v }));
     let best = 1e9;
     for (const poly of [a, b]) for (let i = 0; i < 4; i++) {
-      const [x1_, y1_] = poly[i], [x2_, y2_] = poly[(i + 1) % 4];
-      let nx = y1_ - y2_, ny = x2_ - x1_; const n = Math.hypot(nx, ny); nx /= n; ny /= n;
-      const pa = a.map(q => q[0] * nx + q[1] * ny), pb = b.map(q => q[0] * nx + q[1] * ny);
+      const q = poly[i], w = poly[(i + 1) % 4], nx = q.y - w.y, ny = w.x - q.x, n = Math.hypot(nx, ny);
+      const pa = a.map(v => (v.x*nx + v.y*ny) / n), pb = b.map(v => (v.x*nx + v.y*ny) / n);
       best = Math.min(best, Math.min(Math.max(...pa), Math.max(...pb)) - Math.max(Math.min(...pa), Math.min(...pb)));
     }
     worst = Math.max(worst, best);
   }
   return worst;
 }
+const nearWall = (p, h, gap) => [[-8.1,-8.05],[8.1,-8.05],[8.1,7.5],[-8.1,7.5]].some(([u, v]) => { const q = at(p, h, u, v); return Math.max(Math.abs(q.x), Math.abs(q.y)) > HALF - gap; });
 
-// ===== plan -> moves. a move is {kind: "drive", pts: [field points], rev, h, speed per point} plus what happens at its end =====
+// what the body hits at (p, h). mine = the goal / pin this move is for
+function hits(plan, p, h, mine, final, taken, pins) {
+  const out = [], gap = plan.robot.buf;
+  if (nearWall(p, h, gap)) out.push("touches the wall");
+  for (const [gx, gy, height, half, kind] of GOALS) {
+    const target = mine && gx === mine.x && gy === mine.y;
+    if (target && final) { if (overlap(p, h, gx, gy, height, half, half) > 0.6) out.push("pushes into its own goal"); }
+    else if (overlap(p, h, gx, gy, height, half + gap, half + gap) > 0) out.push(`clips a ${kind} goal`);
+  }
+  for (const [x0, x1, y0, y1, , z1] of BOXES) if (overlap(p, h, (x0+x1)/2, (y0+y1)/2, z1, (x1-x0)/2 + gap, (y1-y0)/2 + gap) > 0) out.push("clips a wall item");
+  if (pins) for (const [px, py] of PINS)
+    if (!(mine && px === mine.x && py === mine.y) && !taken.some(t => t.x === px && t.y === py) && overlap(p, h, px, py, 6.5, 1.6, 1.6) > 0.5) out.push("runs over a pin");
+  return out;
+}
+
+// the wall sensors that would give align::fix() a usable reading with the robot at (p, h): square to a wall within 25 deg, under 20 in, nothing in front
+function sensorRays(p, h, taken = []) {
+  const out = [];
+  for (const [sx, sy, deg, z] of SENSORS) {
+    const dir = h + deg;
+    if (Math.abs(dir - Math.round(dir / 90) * 90) > 25) continue;
+    const o = at(p, h, sx, sy), u = unit(dir);
+    const ray = (x0, x1, y0, y1) => {
+      let lo = -1e9, hi = 1e9;
+      for (const [p0, d, a0, a1] of [[o.x, u.x, x0, x1], [o.y, u.y, y0, y1]]) {
+        if (Math.abs(d) < 1e-9) { if (p0 < a0 || p0 > a1) return 1e9; }
+        else { const s = (a0 - p0) / d, t = (a1 - p0) / d; lo = Math.max(lo, Math.min(s, t)); hi = Math.min(hi, Math.max(s, t)); }
+      }
+      return lo > 0 && lo <= hi ? lo : 1e9;
+    };
+    let t = 1e9;
+    if (Math.abs(u.x) > 1e-9) t = Math.min(t, ((u.x > 0 ? HALF : -HALF) - o.x) / u.x);
+    if (Math.abs(u.y) > 1e-9) t = Math.min(t, ((u.y > 0 ? HALF : -HALF) - o.y) / u.y);
+    for (const [x0, x1, y0, y1, z0, z1] of BOXES) if (z >= z0 && z <= z1) t = Math.min(t, ray(x0, x1, y0, y1));
+    let blocked = false;
+    for (const [gx, gy, height, half] of GOALS) if (height > z && ray(gx - half, gx + half, gy - half, gy + half) < t) blocked = true;
+    for (const [px, py] of PINS) if (!taken.some(k => k.x === px && k.y === py) && ray(px - 1.6, px + 1.6, py - 1.6, py + 1.6) < t) blocked = true;
+    if (!blocked && t > 0 && t < 20) out.push({ from: o, to: { x: o.x + u.x*t, y: o.y + u.y*t }, d: t });
+  }
+  return out;
+}
+
+// ===== plan -> moves =====
+const AUTO_LIFT = [4.2, 5.4, 15], AUTO_CARRY = [9.5, 14.2, 23.9];   // 1st, 2nd, 3rd piece on an alliance goal (tenth_auton)
+
+function moveIssues(plan, m, taken) {
+  const out = new Set();
+  const turn = wrap(bearing(m.from, m.pts[0]) + (m.rev ? 180 : 0) - m.fromH);
+  if (m.kind !== "back" && Math.abs(turn) > 5)   // the turn in place before it
+    for (let k = 0; k <= 8; k++) hits(plan, m.from, m.fromH + turn * k / 8, null, false, taken, false).forEach(s => out.add(s + " while turning"));
+  let a = m.from;
+  for (const b of m.pts) {
+    const course = bearing(a, b), L = dist(a, b);
+    if (m.kind !== "back") {
+      for (let d = m.first && a === m.from ? 6 : 2; d < L; d += 1.5)   // not the first inches: the start spot is against the wall
+        hits(plan, move(a, course, d), course + (m.rev ? 180 : 0), m.t, b.end && L - d < 10, taken, true).forEach(s => out.add(s));
+      hits(plan, b, b.end ? m.H : course + (m.rev ? 180 : 0), m.t, b.end, taken, true).forEach(s => out.add(s));
+    }
+    a = b;
+  }
+  return [...out];
+}
+
 function build(plan) {
-  const st = plan.start, moves = [];
+  const st = plan.start, moves = [], scored = {}, taken = [];
   let pos = { x: st.x, y: st.y }, head = st.h, vias = [];
+  // turning in place next to the start wall would hit it: drive out first
+  const s0 = plan.steps[0];
+  if (s0 && nearWall(pos, head, 4) && Math.abs(wrap(bearing(pos, s0) - head)) > 8) push({ kind: "out", pts: [{ ...move(pos, head, 8), speed: 90 }], rev: false, endH: head, i: 0 });
   plan.steps.forEach((s, i) => {
     if (s.type === "drive") {
       if (vias.length && !!vias[0].rev !== !!s.rev) flush();
@@ -85,27 +189,48 @@ function build(plan) {
     }
     if (vias.length && vias[0].rev) flush();   // can't back into a score or a pickup
     const t = { x: s.x, y: s.y }, from = vias.length ? vias[vias.length - 1] : pos;
-    const H = s.heading ?? bearing(from, t);
-    const end = move(t, H, -(plan.robot.reach - (s.type === "score" ? plan.robot.sdeep : plan.robot.pdeep)));
-    const straight = Math.abs(wrap(bearing(from, end) - H)) < 8;
-    const pts = vias.map(v => ({ x: v.x, y: v.y, speed: v.speed }));
-    if (!straight || (s.type === "pickup" && dist(from, end) > 12)) pts.push({ ...move(end, H, -8), speed: s.speed, approach: true });
-    pts.push({ x: end.x, y: end.y, speed: s.type === "score" ? 70 : 35, end: true });
-    push({ kind: s.type, pts, rev: false, endH: straight ? bearing(pts.length > 1 ? pts[pts.length - 2] : pos, end) : H, H, s, i, t });
-    vias = [];
-    if (s.type === "score" && s.back > 0) {
-      const b = move(end, head, -s.back);
-      moves.push({ kind: "back", pts: [{ ...b, speed: 90 }], rev: true, from: pos, fromH: head, endH: head, i });
-      pos = b;
+    const reach = plan.robot.reach - (s.type === "score" ? plan.robot.sdeep : plan.robot.pdeep);
+    const make = H => {
+      const end = move(t, H, -reach), straight = Math.abs(wrap(bearing(from, end) - H)) < 8;
+      const pts = vias.map(v => ({ x: v.x, y: v.y, speed: v.speed }));
+      if (!straight || (s.type === "pickup" && dist(from, end) > 12)) pts.push({ ...move(end, H, -8), speed: s.speed, approach: true });
+      pts.push({ x: end.x, y: end.y, speed: s.type === "score" ? 70 : 35, end: true });
+      const before = pts.length > 1 ? pts[pts.length - 2] : pos;
+      return { kind: s.type, pts, rev: false, H, endH: straight ? bearing(before, end) : H, s, i, t, from: pos, fromH: head, first: !moves.length };
+    };
+    let m;
+    if (s.heading != null) m = make(s.heading);
+    else {   // auto: the way in closest to a straight line that hits nothing; a wall sensor view breaks ties
+      let best = 1e9;
+      const base = bearing(from, t);
+      for (const off of [0,15,-15,30,-30,45,-45,60,-60,75,-75,90,-90,120,-120]) {
+        const c = make(base + off), end = c.pts[c.pts.length - 1];
+        const cost = moveIssues(plan, c, taken).length * 1000 + Math.abs(off) - (sensorRays(end, c.H, taken).length ? 10 : 0);
+        if (cost < best) best = cost, m = c;
+      }
     }
+    if (s.type === "score") {
+      const k = s.x + "," + s.y, n = scored[k] = (scored[k] ?? -1) + 1, goal = GOALS.find(g => g[0] === s.x && g[1] === s.y);
+      const tall = goal && goal[4] !== "red" && goal[4] !== "blue";
+      m.lift = s.lift ?? (tall ? 15 : AUTO_LIFT[Math.min(n, 2)]);
+      m.carry = s.carry ?? (tall ? 23.9 : AUTO_CARRY[Math.min(n, 2)]);
+      m.guess = tall && s.lift == null;
+    } else m.lift = s.lift ?? 3;
+    push(m);
+    vias = [];
+    if (s.type === "pickup") taken.push(t);
+    const back = s.back ?? (s.type === "score" ? 14 : 0);
+    if (back > 0) push({ kind: "back", pts: [{ ...move(pos, head, -back), speed: 90 }], rev: true, endH: head, i });
   });
   flush();
   return moves;
   function push(m) {
-    m.from = pos; m.fromH = head;
-    moves.push(m);
+    m.from = pos; m.fromH = head; m.first = !moves.length;
+    m.issues = moveIssues(plan, m, taken);
     pos = m.pts[m.pts.length - 1];
     head = m.endH;
+    m.rays = m.kind === "drive" || m.kind === "out" ? [] : sensorRays(pos, head, taken);
+    moves.push(m);
   }
   function flush() {
     if (!vias.length) return;
@@ -115,203 +240,302 @@ function build(plan) {
   }
 }
 
-function check(plan, moves) {
-  const out = [], buf = plan.robot.buf;
-  const taken = [];   // pins already picked up
+// rough: 450 rpm on 2.75 in wheels = 65 in/s at speed 127, about 100 in/s^2, plus settle and mechanism waits
+function estimate(plan, moves) {
+  let t = plan.toggle ? 1 : 0;
   for (const m of moves) {
     let a = m.from;
-    const seen = new Set();
-    m.pts.forEach((b, k) => {
-      const h = b.end ? m.H : bearing(a, b) + (m.rev ? 180 : 0), L = dist(a, b);
-      for (let d = 0; d <= L; d += 1) {
-        const p = move(a, bearing(a, b), d), final = b.end && L - d < 10;
-        {
-          const atStart = m === moves[0] && d < 6 && a === m.from;   // the start spot itself touches the wall
-          if (!atStart) for (const corner of corners(p, h)) if (Math.max(Math.abs(corner.x), Math.abs(corner.y)) > HALF - buf) seen.add("within " + buf + " in of a wall");
-          for (const g of GOALS) {
-            const target = m.kind === "score" && g[0] === m.t.x && g[1] === m.t.y;
-            if (target && final) { if (overlap(p, h, g[0], g[1], g[2], g[3], g[3]) > 0.6) seen.add("body pushes into the goal it scores on (lower 'score deeper' or check heading)"); }
-            else if (m.kind !== "back" && overlap(p, h, g[0], g[1], g[2], g[3] + buf, g[3] + buf) > 0) seen.add(`clips the ${g[4]} goal at (${g[0]}, ${g[1]})`);
-          }
-          for (const [bx, by, bh, hx, hy] of WALLBOX) if (overlap(p, h, bx, by, bh, hx + buf, hy + buf) > 0) seen.add(`clips the wall item / loader at (${bx.toFixed(0)}, ${by.toFixed(0)})`);
-          for (const [px, py] of PINS) {
-            const mine = m.kind === "pickup" && px === m.t.x && py === m.t.y;
-            if (!mine && !taken.some(t => t.x === px && t.y === py) && m.kind !== "back" && overlap(p, h, px, py, 6.5, 1.6, 1.6) > 0.5) seen.add(`runs over the pin at (${px}, ${py})`);
-          }
-        }
-      }
-      a = b;
-    });
-    if (m.kind === "pickup") taken.push(m.t);
-    seen.forEach(s => out.push(`step ${m.i + 1}: ${s}`));
-  }
-  return [...new Set(out)];
-  function corners(p, h) { const f = unit(h), r = unit(h + 90); return [[-8.1,-8.05],[8.1,-8.05],[8.1,7.5],[-8.1,7.5]].map(([u, v]) => ({ x: p.x + u*r.x + v*f.x, y: p.y + u*r.y + v*f.y })); }
-}
-
-// rough: 450 rpm on 2.75 in wheels = 65 in/s at speed 127, about 100 in/s^2, plus settle and mechanism waits. compare with the controller's "AUTON x s"
-function estimate(plan, moves) {
-  let t = (plan.toggle ? 1.0 : 0) + (plan.preload ? 0.05 : 0);
-  for (const m of moves) {
-    let a = m.from, h = m.fromH;
-    const first = bearing(a, m.pts[0]) + (m.rev ? 180 : 0), turn = Math.abs(wrap(first - h));
+    const turn = Math.abs(wrap(bearing(a, m.pts[0]) + (m.rev ? 180 : 0) - m.fromH));
     if (turn > 3) t += 0.25 + turn / 360;
     for (const b of m.pts) {
       const d = dist(a, b), v = 65 * b.speed / 127, acc = 100;
-      t += d > v * v / acc ? d / v + v / acc : 2 * Math.sqrt(d / acc);
+      t += d > v*v/acc ? d/v + v/acc : 2 * Math.sqrt(d / acc);
       a = b;
     }
-    t += 0.15 + (m.kind === "score" ? 0.6 : m.kind === "pickup" ? 0.45 : 0);
+    t += 0.15 + (m.kind === "score" ? 0.6 : m.kind === "pickup" ? 0.45 : 0) + (m.rays.length ? 0.1 : 0);
   }
   return t;
 }
 
-// ===== moves -> C++ (EZ-Template + the team's helpers, same pattern as tenth_auton) =====
+// ===== moves -> src/planned.cpp =====
 function emit(plan, moves) {
-  const st = plan.start, f = v => (Math.abs(v) < 0.005 ? 0 : v).toFixed(2), tune = [], body = [];
+  const st = plan.start, f = v => (Math.abs(v) < 0.005 ? 0 : v).toFixed(2), tune = [], body = [], col = plan.color === "blue" ? "toggles::BLUE" : "toggles::RED";
   let n = 0;
+  if (plan.toggle) body.push("auton::flip_toggles();");
   if (plan.preload) body.push("claw::grab(50);", "claw::keep_closing();");
-  if (plan.toggle) body.unshift("auton::flip_toggles();");
   for (const m of moves) {
     const names = m.pts.map(p => { const o = toOdom(st, p); return { x: f(o.x), y: f(o.y), speed: p.speed, p }; });
-    const target = m.kind === "score" || m.kind === "pickup";
-    if (target) {
+    if (m.kind === "score" || m.kind === "pickup") {
       n++;
       const id = (m.kind === "score" ? "S" : "P") + n, u = unit(m.H - st.h), r = unit(m.H - st.h + 90);
-      tune.push("", `// ${id}: step ${m.i + 1}, ${m.kind} at field (${m.t.x}, ${m.t.y}), arriving at odom heading ${f(wrap(m.H - st.h))}`,
-        `constexpr double ${id}_DEEP = 0.0;    // + drives further in (use when it stops short of the element)`,
-        `constexpr double ${id}_RIGHT = 0.0;   // + shifts the approach to the robot's right (use when it arrives left of the element)`);
+      tune.push("", `// ${id}: step ${m.i + 1}, ${m.kind} at field (${m.t.x}, ${m.t.y})`,
+        `constexpr double ${id}_DEEP = 0.0;    // + goes further in (it stopped short)`,
+        `constexpr double ${id}_RIGHT = 0.0;   // + shifts to the robot's right (it arrived left)`);
       for (const q of names) if (q.p.end || q.p.approach) {
         const k = id + (q.p.end ? "" : "_IN");
         tune.push(`constexpr double ${k}X = ${q.x} + ${id}_DEEP * ${f(u.x)} + ${id}_RIGHT * ${f(r.x)};`,
                   `constexpr double ${k}Y = ${q.y} + ${id}_DEEP * ${f(u.y)} + ${id}_RIGHT * ${f(r.y)};`);
         q.x = k + "X"; q.y = k + "Y";
       }
-      m.id = id;
     }
-    body.push("", `// step ${m.i + 1}: ${m.kind}`);
-    const dir = m.rev ? "ez::rev" : "ez::fwd", first = names[0];
+    body.push("", `// step ${m.i + 1}: ${m.kind === "out" ? "clear the start wall" : m.kind === "back" ? "back out" : m.kind}`);
+    const dir = m.rev ? "ez::rev" : "ez::fwd", first = names[0], last = names[names.length - 1];
     if (m.kind !== "back" && Math.abs(wrap(bearing(m.from, m.pts[0]) + (m.rev ? 180 : 0) - m.fromH)) > 3)
       body.push(`chassis.pid_turn_set({${first.x} * 1_in, ${first.y} * 1_in}, ${dir}, TURN_SPEED);`, "chassis.pid_wait_quick_chain();");
-    const last = names[names.length - 1];
     if (m.kind === "score") {
-      body.push(`lift::go_async(${m.s.carry});   // carry height`);
       const low = toOdom(st, move(last.p, m.endH, -6));
-      body.push(`auton::lift_when(${f(low.x)}, ${f(low.y)}, ${m.s.lift}, 3);   // lowers over the last inches`);
+      body.push(`lift::go_async(${m.carry});`, `auton::lift_when(${f(low.x)}, ${f(low.y)}, ${m.lift}, 3);   // lowers over the last inches`);
     }
-    if (m.kind === "pickup") body.push(`lift::go_async(${m.s.lift});   // pickup height`);
+    if (m.kind === "pickup") body.push(`lift::go_async(${m.lift});`, "claw::close();");
     const pt = q => `{{${q.x} * 1_in, ${q.y} * 1_in}, ${dir}, ${q.speed}}`;
     body.push(names.length === 1 ? `chassis.pid_odom_set(${pt(first)}, true);` : `chassis.pid_odom_set({${names.map(pt).join(",\n                        ")}}, true);`, "chassis.pid_wait();");
-    if (m.kind === "score") body.push("align::fix();   // wall sensors correct the odom if they see a wall squarely", `lift::move_to(${m.s.lift}, 800, 1.5);`, "claw::open();", "claw::close();   // closes once it has backed away");
-    if (m.kind === "pickup") body.push("claw::grab(450);", "claw::keep_closing();");
+    if (m.kind === "score") {
+      if (m.rays.length) body.push(`if (align::fix()) auton::seat(${last.x}, ${last.y});   // the walls correct the odom, then it drives out the miss`);
+      body.push(`lift::move_to(${m.lift}, 800, 1.5);`, "claw::open();", "claw::close();   // closes once it has backed away");
+    } else if (m.kind === "pickup") {
+      body.push(m.s.retry === false ? "claw::grab(450);" : "if (!claw::grab(450)) auton::regrab();   // the claw current says it missed: back off and come in again", "claw::keep_closing();");
+      if (m.rays.length) body.push("align::fix();");
+    } else if (m.rays.length) body.push("align::fix();   // wall sensors correct the odom before the next move");
   }
-  const json = JSON.stringify(plan);
-  return [`// made by tools/planner.html. main.cpp, auton_options:  {"${plan.name}", ${plan.name}, toggles::RED, {${st.x}, ${st.y}, ${st.h}}},`,
-    `// PLAN ${json}`, `namespace ${plan.name}_tune {   // ===== TOURNAMENT DAY: change these, rebuild, run =====`, "constexpr int TURN_SPEED = 100;", ...tune,
-    `}  // namespace ${plan.name}_tune`, "", `void ${plan.name}() {`, `  using namespace ${plan.name}_tune;`, "  align::start();", "  auton::tight_stops(true);", "  auton::fast_stops();",
+  return [`// made by tools/planner.html. Save over src/planned.cpp, upload, pick "Planned" on the Brain.`,
+    `// PLAN ${JSON.stringify(plan)}`, `#include "main.h"`, "",
+    `extern const align::Pose planned_start = {${st.x}, ${st.y}, ${st.h}};`, `extern const toggles::Color planned_color = ${col};`, "",
+    "namespace {   // ===== TOURNAMENT DAY: change these, upload, run =====", "[[maybe_unused]] constexpr int TURN_SPEED = 100;", ...tune, "}  // namespace", "",
+    "void planned_auton() {", "  align::start();", "  auton::tight_stops(true);", "  auton::fast_stops();",
     ...body.map(l => l ? "  " + l : ""), "}", ""].join("\n");
 }
 
-// tenth_auton's targets and arrival headings, as a check that the math matches a run that works
-const PRESET = { name: "planned_auton", start: { x: 62.4, y: 8.4, h: 270 }, preload: true, toggle: true, robot: { reach: 8.56, sdeep: 1.5, pdeep: 6, buf: 0.5 }, steps: [
-  { type: "score", x: B, y: A, heading: 0, lift: 4.2, carry: 9.5, back: 14.3, speed: 90 },
-  { type: "pickup", x: A, y: A, heading: -51.1, lift: 3.0, speed: 100 },
-  { type: "score", x: B, y: A, heading: 85.4, lift: 5.4, carry: 14.2, back: 17.7, speed: 100 },
-  { type: "pickup", x: B, y: B, heading: 47, lift: 3.0, speed: 110 },
-  { type: "score", x: B, y: A, heading: 174.1, lift: 15, carry: 23.9, back: 0, speed: 100 },
+// tenth_auton's targets and arrival headings, to check the math against a run that works
+const PRESET = { v: 2, color: "red", start: { ...START.Left }, preload: true, toggle: true, robot: { reach: 8.56, sdeep: 1.5, pdeep: 6, buf: 0.5 }, steps: [
+  { type: "score", x: B, y: A, heading: 0, back: 14.3, speed: 90 },
+  { type: "pickup", x: A, y: A, heading: -51.1, speed: 100 },
+  { type: "score", x: B, y: A, heading: 85.4, back: 17.7, speed: 100 },
+  { type: "pickup", x: B, y: B, heading: 47, speed: 110 },
+  { type: "score", x: B, y: A, heading: 174.1, back: 0, speed: 100 },
 ] };
 
+// ===== the page =====
 if (typeof document !== "undefined") {
-  const $ = id => document.getElementById(id), cv = $("c"), g = cv.getContext("2d"), S = 720 / 144;
-  const X = x => (x + 72) * S, Y = y => (72 - y) * S;
-  const fresh = () => ({ name: "planned_auton", start: { x: 62.4, y: 8.4, h: 270 }, preload: true, toggle: true, robot: { reach: 8.56, sdeep: 1.5, pdeep: 6, buf: 0.5 }, steps: [] });
-  let plan = fresh(), drag = null;
-  try { plan = JSON.parse(localStorage.plan) || plan; } catch (e) {}
+  const $ = id => document.getElementById(id), cv = $("c"), g = cv.getContext("2d");
+  const fresh = () => ({ v: 2, color: "red", start: { ...START.Left }, preload: true, toggle: true, robot: { reach: 8.56, sdeep: 1.5, pdeep: 6, buf: 0.5 }, steps: [] });
+  let plan = fresh(), moves = [], sel = -1, drag = null, hover = null, anim = null, history = [];
+  try {
+    const old = JSON.parse(localStorage.plan);
+    if (old.steps) plan = old;
+    if (!plan.v) { plan.v = 2; plan.color = "red"; for (const s of plan.steps) if (s.type === "pickup" || s.lift === 4.2 && s.carry === 9.5) delete s.lift, delete s.carry; }
+  } catch (e) {}
   const fields = { sx: ["start","x"], sy: ["start","y"], sh: ["start","h"], reach: ["robot","reach"], sdeep: ["robot","sdeep"], pdeep: ["robot","pdeep"], buf: ["robot","buf"] };
+  const COLOR = { score: "#4ee1ff", pickup: "#ffd84a", drive: "#c9d1e0" };
+  const change = fn => { history.push(JSON.stringify(plan)); fn(); render(); };
+  let size = 700;
+  const S = () => size / 144, X = x => (x + 72) * S(), Y = y => (72 - y) * S();
 
-  function render() {
+  function render(list = true) {
     localStorage.plan = JSON.stringify(plan);
+    moves = build(plan);
     for (const [id, [a, b]] of Object.entries(fields)) if (document.activeElement !== $(id)) $(id).value = plan[a][b];
-    if (document.activeElement !== $("name")) $("name").value = plan.name;
     $("preload").checked = plan.preload; $("toggle").checked = plan.toggle;
-    const moves = build(plan);
+    [...$("color").children].forEach(b => b.classList.toggle("on", b.classList.contains(plan.color)));
+    [...$("side").children].forEach(b => b.classList.toggle("on", dist(START[b.textContent], plan.start) < 0.1));
     $("code").value = emit(plan, moves);
     const t = estimate(plan, moves);
-    $("info").textContent = `rough time ${t.toFixed(1)} s` + (t > 15 ? " (over 15 s)" : "");
-    $("warn").textContent = check(plan, moves).join("\n");
-    draw(moves);
-    steps();
+    $("time").innerHTML = `${t.toFixed(1)}s <small>of 15</small>`;
+    $("time").style.color = t > 15 ? "#ff6b6b" : "#6ee7a0";
+    if (list) cards();
+    draw();
   }
-  function box(x, y, hx, hy, color) { g.fillStyle = color; g.fillRect(X(x - hx), Y(y + hy), 2 * hx * S, 2 * hy * S); }
-  function robot(p, h, color) {
-    const f = unit(h), r = unit(h + 90);
-    g.strokeStyle = color; g.beginPath();
-    [[-8.1,-8.05],[8.1,-8.05],[8.1,7.5],[3,7.5],[3,8.7],[-3,8.7],[-3,7.5],[-8.1,7.5]].forEach(([u, v], i) => g[i ? "lineTo" : "moveTo"](X(p.x + u*r.x + v*f.x), Y(p.y + u*r.y + v*f.y)));
-    g.closePath(); g.stroke();
+
+  function name(s) {
+    if (s.type === "drive") return s.rev ? "Back up" : "Drive";
+    if (s.type === "pickup") return "Pick up";
+    return `Score on ${GOALS.find(q => q[0] === s.x && q[1] === s.y)?.[4] ?? ""} goal`;
   }
-  function draw(moves) {
-    g.clearRect(0, 0, 720, 720);
-    g.strokeStyle = "#777"; g.lineWidth = 1;
-    for (let k = -3; k <= 3; k++) { g.beginPath(); g.moveTo(X(k*A), Y(HALF)); g.lineTo(X(k*A), Y(-HALF)); g.moveTo(X(-HALF), Y(k*A)); g.lineTo(X(HALF), Y(k*A)); g.stroke(); }
-    g.strokeStyle = "#000"; g.lineWidth = 4; g.strokeRect(X(-HALF), Y(HALF), 2*HALF*S, 2*HALF*S); g.lineWidth = 1.5;
-    for (const [x, y, , hx, hy] of WALLBOX) box(x, y, hx, hy, "#8a6d3b");
-    for (const [x, y, , h, , color] of GOALS) box(x, y, h, h, color);
-    for (const [x, y] of PINS) { g.fillStyle = "#f5c518"; g.beginPath(); g.arc(X(x), Y(y), 1.6*S, 0, 7); g.fill(); }
-    robot(plan.start, plan.start.h, "#7CFC00");
-    for (const m of moves) {
-      g.strokeStyle = m.rev ? "#ff8c42" : "#fff"; g.beginPath(); g.moveTo(X(m.from.x), Y(m.from.y));
-      for (const p of m.pts) g.lineTo(X(p.x), Y(p.y));
-      g.stroke();
-      const end = m.pts[m.pts.length - 1];
-      if (m.kind !== "back") robot(end, m.kind === "drive" ? m.endH : m.H, m.kind === "score" ? "#4ee1ff" : m.kind === "pickup" ? "#ffe066" : "#ddd");
-    }
-    plan.steps.forEach((s, i) => { g.fillStyle = "#fff"; g.fillText(i + 1, X(s.x) + 4, Y(s.y) - 4); if (s.type === "drive") box(s.x, s.y, 0.8, 0.8, "#fff"); });
-  }
-  function steps() {
-    if ($("steps").contains(document.activeElement)) return;
-    $("steps").innerHTML = "";
+
+  function cards() {
+    const box = $("steps");
+    box.innerHTML = plan.steps.length ? "" : `<div class="empty">Click a <b>goal</b> to score,<br>a <b>pin</b> to pick it up,<br>or the <b>floor</b> to drive there.</div>`;
     plan.steps.forEach((s, i) => {
-      const row = document.createElement("div"); row.className = "row";
-      row.innerHTML = `<b>${i + 1} ${s.type}</b> (${s.x.toFixed(1)}, ${s.y.toFixed(1)})`;
-      const add = (label, key, type = "number") => {
-        const l = document.createElement("label"), e = document.createElement("input");
-        e.type = type; e.step = "0.1";
-        if (type === "checkbox") e.checked = !!s[key]; else e.value = s[key] ?? "";
-        e.onchange = () => { s[key] = type === "checkbox" ? e.checked : e.value === "" ? undefined : +e.value; e.blur(); render(); };
-        l.append(label, e); row.append(l);
-      };
-      if (s.type === "drive") { add("speed", "speed"); add("backwards", "rev", "checkbox"); }
-      else {
-        add("face (field deg, blank = auto)", "heading"); add("lift", "lift");
-        if (s.type === "score") { add("carry", "carry"); add("back out", "back"); }
-        add("speed", "speed");
+      const mine = moves.filter(m => m.i === i && m.kind !== "out"), main = mine[0];
+      const card = document.createElement("div");
+      card.className = "card" + (i === sel ? " sel" : "");
+      const bits = [];
+      if (s.type === "score" && main) bits.push(`lift ${main.lift}`);
+      if (mine.some(m => m.rays.length)) bits.push("wall auto-correct");
+      if (s.type === "pickup" && s.retry !== false) bits.push("retries a miss");
+      if (s.type === "drive") bits.push(`${s.x}, ${s.y}`);
+      card.innerHTML = `<div class="top"><div class="num" style="background:${COLOR[s.type]}">${i + 1}</div><div class="title">${name(s)}<span>${bits.join(" · ")}</span></div><button class="x" title="Delete">&#10005;</button></div>`;
+      card.querySelector(".top").onclick = () => { sel = sel === i ? -1 : i; render(); };
+      card.querySelector(".x").onclick = e => { e.stopPropagation(); change(() => { plan.steps.splice(i, 1); sel = -1; }); };
+      const issues = [...new Set(moves.filter(m => m.i === i).flatMap(m => m.issues))];
+      if (main?.guess) issues.push("lift height is a guess on this goal: set it");
+      if (issues.length) card.insertAdjacentHTML("beforeend", `<div class="warn">${issues.join(", ")}</div>`);
+      if (i === sel) {
+        const body = document.createElement("div"); body.className = "body";
+        const add = (label, html, read) => {
+          const l = document.createElement("label"); l.innerHTML = label + html;
+          const e = l.lastElementChild;
+          if (e.type === "checkbox") l.className = "check";
+          e.onchange = () => change(() => read(e));
+          body.append(l);
+        };
+        const num = (label, key, auto) => add(label, `<input type="number" step="0.1" value="${s[key] ?? ""}" placeholder="${auto}">`, e => e.value === "" ? delete s[key] : s[key] = +e.value);
+        if (s.type !== "drive") {
+          const opts = [["", "Auto"], [0, "Facing up"], [90, "Facing right"], [180, "Facing down"], [-90, "Facing left"]];
+          if (s.heading != null && !opts.some(o => o[0] === s.heading)) opts.push([s.heading, s.heading + " deg"]);
+          add("Approach", `<select>${opts.map(([v, t]) => `<option value="${v}" ${String(s.heading ?? "") === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select>`,
+            e => e.value === "" ? delete s.heading : s.heading = +e.value);
+          num("Lift height", "lift", main?.lift);
+        }
+        if (s.type === "score") { num("Carry height", "carry", main?.carry); num("Back out (in)", "back", 14); }
+        num("Speed", "speed", 100);
+        if (s.type === "drive") add("Backwards", `<input type="checkbox" ${s.rev ? "checked" : ""}>`, e => s.rev = e.checked);
+        if (s.type === "pickup") add("Retry if missed", `<input type="checkbox" ${s.retry !== false ? "checked" : ""}>`, e => s.retry = e.checked);
+        card.append(body);
       }
-      const del = document.createElement("button"); del.textContent = "x"; del.onclick = () => { plan.steps.splice(i, 1); render(); };
-      row.append(del); $("steps").append(row);
+      box.append(card);
     });
   }
-  const at = e => { const k = 720 / cv.clientWidth / S; return { x: +(e.offsetX * k - 72).toFixed(1), y: +(72 - e.offsetY * k).toFixed(1) }; };
-  cv.onmousedown = e => {
-    const p = at(e);
-    drag = plan.steps.find(s => s.type === "drive" && dist(s, p) < 2.5);
-    if (drag) return;
-    const goal = GOALS.find(q => dist({ x: q[0], y: q[1] }, p) < 4), pin = PINS.find(q => dist({ x: q[0], y: q[1] }, p) < 3);
-    if (goal) plan.steps.push({ type: "score", x: goal[0], y: goal[1], lift: goal[2] > 4 ? 15 : 4.2, carry: goal[2] > 4 ? 23.9 : 9.5, back: 14, speed: 100 });
-    else if (pin) plan.steps.push({ type: "pickup", x: pin[0], y: pin[1], lift: 3.0, speed: 100 });
-    else plan.steps.push({ type: "drive", x: p.x, y: p.y, speed: 100, rev: false });
-    render();
+
+  function robot(p, h, color, fill) {
+    g.beginPath();
+    [[-8.1,-8.05],[8.1,-8.05],[8.1,7.5],[3,7.5],[3,8.7],[-3,8.7],[-3,7.5],[-8.1,7.5]].forEach(([u, v], i) => { const q = at(p, h, u, v); g[i ? "lineTo" : "moveTo"](X(q.x), Y(q.y)); });
+    g.closePath();
+    g.fillStyle = color + (fill || "22"); g.fill(); g.strokeStyle = color; g.lineWidth = 2; g.stroke();
+    const n = at(p, h, 0, 5); g.beginPath(); g.moveTo(X(p.x), Y(p.y)); g.lineTo(X(n.x), Y(n.y)); g.stroke();
+  }
+  const dot = (x, y, r, color) => { g.fillStyle = color; g.beginPath(); g.arc(X(x), Y(y), r * S(), 0, 7); g.fill(); };
+  const rect = (x0, y0, x1, y1, color, r = 0) => { g.fillStyle = color; g.beginPath(); g.roundRect(X(x0), Y(y1), (x1 - x0) * S(), (y1 - y0) * S(), r * S()); g.fill(); };
+
+  function draw() {
+    g.clearRect(0, 0, size, size);
+    rect(-72, -72, 72, 72, "#0b0d10");
+    for (let i = -3; i < 3; i++) for (let j = -3; j < 3; j++) rect(i*A + .15, j*A + .15, (i+1)*A - .15, (j+1)*A - .15, (i + j) & 1 ? "#2c323d" : "#303744", .8);
+    g.strokeStyle = "#8b93a3"; g.lineWidth = 3; g.strokeRect(X(-HALF), Y(HALF), 2*HALF*S(), 2*HALF*S());
+    for (const [x0, x1, y0, y1] of BOXES) rect(x0, y0, x1, y1, "#7d6a45", .5);
+    for (const [x, y, , h, kind] of GOALS) {
+      const c = { red: "#ff5a62", blue: "#4f8cff", neutral: "#d5dae4", center: "#9aa2b2" }[kind];
+      rect(x - h - 1, y - h - 1, x + h + 1, y + h + 1, c + "33", 2.5); rect(x - h, y - h, x + h, y + h, c, 1.6); dot(x, y, 1.1, "#0b0d10");
+    }
+    for (const [x, y] of PINS) { dot(x, y, 1.9, "#f5c51855"); dot(x, y, 1.2, "#f5c518"); }
+    if (hover) { g.strokeStyle = "#fff"; g.lineWidth = 2; g.beginPath(); g.arc(X(hover.x), Y(hover.y), (hover.kind === "floor" ? 1.2 : 4.6) * S(), 0, 7); g.stroke(); }
+    robot(plan.start, plan.start.h, "#6ee7a0");
+    g.lineCap = g.lineJoin = "round";
+    for (const m of moves) {
+      g.strokeStyle = m.issues.length ? "#ffb454" : m.rev ? "#c084fc" : "#ffffff"; g.globalAlpha = sel < 0 || m.i === sel ? 0.9 : 0.25; g.lineWidth = m.i === sel ? 4 : 2.5;
+      g.setLineDash(m.rev ? [7, 6] : []);
+      g.beginPath(); g.moveTo(X(m.from.x), Y(m.from.y)); for (const p of m.pts) g.lineTo(X(p.x), Y(p.y)); g.stroke();
+      g.setLineDash([]); g.globalAlpha = 1;
+    }
+    for (const m of moves) if (m.i === sel && (m.kind === "score" || m.kind === "pickup")) robot(m.pts.at(-1), m.H, COLOR[m.kind]);
+    for (const m of moves) if (m.i === sel) for (const r of m.rays) {
+      g.strokeStyle = "#6ee7a0"; g.lineWidth = 1.5; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(X(r.from.x), Y(r.from.y)); g.lineTo(X(r.to.x), Y(r.to.y)); g.stroke(); g.setLineDash([]);
+      dot(r.to.x, r.to.y, 0.8, "#6ee7a0");
+    }
+    g.font = `600 ${2.8 * S()}px system-ui`; g.textAlign = "center"; g.textBaseline = "middle";
+    plan.steps.forEach((s, i) => {
+      const m = moves.find(q => q.i === i && q.kind === s.type), p = s.type === "drive" ? s : m ? m.pts.at(-1) : s;
+      dot(p.x, p.y, i === sel ? 2.8 : 2.3, COLOR[s.type]); g.fillStyle = "#0b0d10"; g.fillText(i + 1, X(p.x), Y(p.y) + 1);
+    });
+    if (anim) robot(anim.p, anim.h, "#ffffff", "55");
+  }
+
+  const fieldAt = e => { const k = 144 / cv.clientWidth; return { x: e.offsetX * k - 72, y: 72 - e.offsetY * k }; };
+  // snapping: goals and pins first, then the half-tile grid and the previous point's line. Alt = free
+  function snap(e) {
+    const p = fieldAt(e);
+    const goal = GOALS.find(q => dist({ x: q[0], y: q[1] }, p) < 5);
+    if (goal) return { x: goal[0], y: goal[1], kind: "score" };
+    const pin = PINS.find(q => dist({ x: q[0], y: q[1] }, p) < 3.5);
+    if (pin) return { x: pin[0], y: pin[1], kind: "pickup" };
+    if (!e.altKey) {
+      const last = moves.length ? moves.at(-1).pts.at(-1) : plan.start;
+      for (const a of ["x", "y"]) {
+        const grid = Math.round(p[a] / (A / 2)) * (A / 2);
+        if (Math.abs(p[a] - grid) < 2.5) p[a] = grid;
+        else if (Math.abs(p[a] - last[a]) < 2.5) p[a] = last[a];
+      }
+    }
+    return { x: +p.x.toFixed(2), y: +p.y.toFixed(2), kind: "floor" };
+  }
+
+  cv.onpointerdown = e => {
+    const p = snap(e), raw = fieldAt(e);
+    const i = plan.steps.findIndex(s => s.type === "drive" && dist(s, raw) < 3);
+    if (i >= 0) { history.push(JSON.stringify(plan)); drag = plan.steps[i]; sel = i; cv.setPointerCapture(e.pointerId); return render(); }
+    change(() => {
+      if (p.kind === "floor") plan.steps.push({ type: "drive", x: p.x, y: p.y, speed: 100, rev: false });
+      else plan.steps.push({ type: p.kind, x: p.x, y: p.y, speed: 100 });
+      sel = plan.steps.length - 1;
+    });
   };
-  cv.onmousemove = e => { if (drag) { Object.assign(drag, at(e)); render(); } };
-  window.onmouseup = () => drag = null;
-  for (const [id, [a, b]] of Object.entries(fields)) $(id).onchange = () => { plan[a][b] = +$(id).value; render(); };
-  $("name").onchange = () => { plan.name = $("name").value.replace(/\W/g, "_") || "planned_auton"; render(); };
-  $("preload").onchange = () => { plan.preload = $("preload").checked; render(); };
-  $("toggle").onchange = () => { plan.toggle = $("toggle").checked; render(); };
-  $("undo").onclick = () => { plan.steps.pop(); render(); };
-  $("clear").onclick = () => { if (confirm("Clear the whole plan?")) { plan = fresh(); render(); } };
-  $("preset").onclick = () => { plan = structuredClone(PRESET); render(); };
-  $("load").onclick = () => { const m = (prompt("Paste the // PLAN line from the code") || "").match(/\{.*\}/); if (m) { plan = JSON.parse(m[0]); render(); } };
+  cv.onpointermove = e => {
+    const p = snap(e);
+    if (drag) { drag.x = p.x; drag.y = p.y; return render(false); }
+    hover = p;
+    $("hint").textContent = p.kind === "score" ? "Click to score on this goal" : p.kind === "pickup" ? "Click to pick this up" : `Drive to (${p.x.toFixed(1)}, ${p.y.toFixed(1)})   Alt = no snapping`;
+    draw();
+  };
+  cv.onpointerup = () => { if (drag) { drag = null; render(); } };
+  cv.onpointerleave = () => { hover = null; $("hint").textContent = ""; draw(); };
+
+  const undo = () => { if (history.length) { plan = JSON.parse(history.pop()); sel = -1; render(); } };
+  $("undo").onclick = undo;
+  document.onkeydown = e => {
+    if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+    if (e.key === "z" && (e.ctrlKey || e.metaKey)) undo();
+    if ((e.key === "Delete" || e.key === "Backspace") && plan.steps.length) change(() => { plan.steps.splice(sel < 0 ? plan.steps.length - 1 : sel, 1); sel = -1; });
+    if (e.key === "Escape") { sel = -1; render(); }
+  };
+  $("clear").onclick = () => { if (plan.steps.length) change(() => { plan.steps = []; sel = -1; }); };
+  [...$("color").children].forEach(b => b.onclick = () => change(() => plan.color = b.textContent.toLowerCase()));
+  [...$("side").children].forEach(b => b.onclick = () => change(() => plan.start = { ...START[b.textContent] }));
+  for (const [id, [a, b]] of Object.entries(fields)) $(id).onchange = () => change(() => plan[a][b] = +$(id).value);
+  for (const id of ["preload", "toggle"]) $(id).onchange = () => change(() => plan[id] = $(id).checked);
+  $("preset").onclick = () => change(() => { plan = structuredClone(PRESET); sel = -1; });
+  $("load").onclick = () => { const m = (prompt("Paste the // PLAN line from planned.cpp") || "").match(/\{.*\}/); if (m) change(() => { plan = JSON.parse(m[0]); sel = -1; }); };
   $("copy").onclick = () => navigator.clipboard.writeText($("code").value);
-  render();
+  $("save").onclick = async () => {
+    const code = $("code").value;
+    if (window.showSaveFilePicker) {
+      try {
+        const file = await showSaveFilePicker({ id: "planned", suggestedName: "planned.cpp", types: [{ description: "C++", accept: { "text/plain": [".cpp"] } }] });
+        const w = await file.createWritable(); await w.write(code); await w.close();
+        $("hint").textContent = "Saved. Upload the program, then pick Planned on the Brain.";
+      } catch (e) { if (e.name !== "AbortError") $("hint").textContent = "Couldn't save: use Settings and code > Copy code."; }
+    } else {
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([code])); a.download = "planned.cpp"; a.click();
+    }
+  };
+  $("play").onclick = () => {
+    const legs = [];
+    for (const m of moves) {
+      let a = m.from, h = m.fromH;
+      for (const b of m.pts) {
+        const course = bearing(a, b) + (m.rev ? 180 : 0), turn = wrap(course - h);
+        if (Math.abs(turn) > 3) legs.push({ a, b: a, h, turn, ms: (0.25 + Math.abs(turn) / 360) * 1000 });
+        legs.push({ a, b, h: course, turn: 0, ms: dist(a, b) / (65 * b.speed / 127) * 1000 + 150 });
+        a = b; h = course;
+      }
+    }
+    let i = 0, t0 = performance.now();
+    const tick = now => {
+      while (legs[i] && now - t0 > legs[i].ms) t0 += legs[i++].ms;
+      const l = legs[i], k = l ? Math.max(0, now - t0) / l.ms : 0;
+      anim = l ? { p: { x: l.a.x + (l.b.x - l.a.x) * k, y: l.a.y + (l.b.y - l.a.y) * k }, h: l.h + l.turn * k } : null;
+      draw();
+      if (l) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  };
+  const fit = () => {
+    const box = cv.parentElement;
+    size = Math.max(320, Math.min(box.clientWidth - 28, box.clientHeight - 56));
+    cv.style.width = cv.style.height = size + "px";
+    cv.width = cv.height = size * devicePixelRatio;
+    g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    draw();
+  };
+  window.onresize = fit;
+  render(); fit();
 }
 </script>

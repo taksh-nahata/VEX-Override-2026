@@ -52,6 +52,19 @@ void back_to(double x, double y, int speed) {
 
 void wait(int ms) { pros::delay(ms); }
 
+void seat(double x, double y) {
+  double h = chassis.odom_theta_get() * M_PI / 180.0;
+  double miss = (x - chassis.odom_x_get()) * std::sin(h) + (y - chassis.odom_y_get()) * std::cos(h);
+  if (std::fabs(miss) > 0.75 && std::fabs(miss) < 4.0) drive(miss, 50);   // under 0.75 in is noise, over 4 in is a bad reading
+}
+
+void regrab() {
+  claw::close();
+  drive(-4, 60);
+  drive(6, 40);   // 2 in deeper than the first try
+  claw::grab(600);
+}
+
 // waits until the drive has really stopped (pid_wait can return while it is still creeping or wobbling), 80 ms of standing still, or max_ms
 void settle(int max_ms) {
   std::uint32_t t0 = pros::millis();

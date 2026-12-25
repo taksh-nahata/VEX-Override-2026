@@ -2,15 +2,22 @@
 
 Double-click the file. Works offline, no install.
 
-1. Set the start pose (field inches from center, +x right, +y up, heading 0 = up, clockwise).
-2. Click a goal (score), a pin (pickup) or the floor (drive point). Set heading, lift heights and speed per step.
-3. Fix every orange warning, then **Copy code**.
-4. Paste the block into `src/autons.cpp`, add `void planned_auton();` to `include/autons.hpp`, add the `auton_options` line (first line of the output) to `src/main.cpp`. Build, upload.
-5. First run at low risk. Fix misses with the `_DEEP` / `_RIGHT` numbers at the top of the block: rebuild, run again.
+1. Pick **Red/Blue** and **Left/Right**.
+2. Click a goal (score), a pin (pick up) or the floor (drive). Points snap to the field; hold Alt to stop snapping. Click a step's card to change it.
+3. **Preview** plays it. Fix orange warnings.
+4. **Save to robot**: choose `2026-ez4/src/planned.cpp` and replace it. Upload, pick **Planned** on the Brain.
 
-The plan is saved in the `// PLAN` line of the code. **Load from pasted code** brings it back.
+Misses at a tournament: change the `_DEEP` / `_RIGHT` numbers at the top of `planned.cpp` and upload again. Saving from the planner overwrites them.
 
-**Checked:** the planner reproduces `tenth_auton`'s five score/pickup points within 0.21 in, and its output compiles. **Not checked:** no planner-made auton has run on the robot.
+## What corrects itself on the robot
+- **Wall sensors:** at stops where a sensor is square to a wall, under 20 in, with nothing in the way, the odom is corrected (`align::fix`). At a score it then drives out the miss (`auton::seat`). Most mid-field stops have no view, so nothing happens there. The team's simulation (`tools/sim_walls.py`) says this is neutral when odom drift is 1% and helps at 3% or more.
+- **Claw current:** a pickup that grabbed nothing backs off and comes in 2 in deeper once (`auton::regrab`, costs about 1.5 s).
+- **Start wall:** if the first turn would hit the wall, it drives out 8 in first.
+- **Approach "Auto":** picks the way into each target that hits nothing.
+
+The plan is saved in the `// PLAN` line of `planned.cpp`. **Load from a // PLAN line** brings it back.
+
+**Checked:** the planner reproduces `tenth_auton`'s five score/pickup points within 0.21 in, and its output builds with the robot program. **Not checked:** no planner-made auton has run on the robot.
 
 ## It cannot be perfect
 The robot has odometry, an IMU, three wall sensors and a down-facing lift sensor. **Nothing on it can see a pin or a goal.** A pin that is 1 in off stays 1 in off unless the intake is wide enough to catch it or a person changes a number.
