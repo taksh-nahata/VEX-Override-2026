@@ -204,8 +204,8 @@ void debug_screen() {   // one labeled fact per row, plain words. row 2 is the s
   pros::screen::print(TEXT_MEDIUM, 0, "AUTON: %-20s                    ", auton_options[auton_index].name);
   pros::screen::print(TEXT_MEDIUM, 1, "SELF-CHECK: %-44s", bad ? hb : "all sensors ok");
   pros::screen::print(TEXT_MEDIUM, 3, "ROBOT AT: x %.1f  y %.1f  facing %.0f deg      ", chassis.odom_x_get(), chassis.odom_y_get(), chassis.odom_theta_get());
-  if (lift::is_homing()) pros::screen::print(TEXT_MEDIUM, 4, "LIFT: %.1f in, going to %.1f in          ", lift::claw_distance_in(), lift::target());
-  else pros::screen::print(TEXT_MEDIUM, 4, "LIFT: %.1f in, holding                   ", lift::claw_distance_in());
+  if (lift::is_homing()) pros::screen::print(TEXT_MEDIUM, 4, "LIFT: %.1f in (%s), going to %.1f in     ", lift::claw_distance_in(), lift::on_rotation() ? "rot" : "BACKUP", lift::target());
+  else pros::screen::print(TEXT_MEDIUM, 4, "LIFT: %.1f in (%s), holding              ", lift::claw_distance_in(), lift::on_rotation() ? "rot" : "BACKUP");
   pros::screen::print(TEXT_MEDIUM, 5, "CLAW: %s, %s              ", claw::state_name(), claw::gripped() ? "holding something" : "empty");
   pros::screen::print(TEXT_MEDIUM, 6, "RECORDER: %s  %d rows (%.1f s)        ", recorder::recording() ? "RECORDING" : recorder::replaying() ? "logging replay" : recorder::busy() ? "PRINTING" : recorder::replay_not_logged() ? "replay not logged" : "tap screen = print", recorder::rows_stored(), recorder::rows_stored() / 20.0);
   pros::screen::print(TEXT_MEDIUM, 7, "TILT: pitch %.1f  roll %.1f  (heading %.0f)      ", chassis.imu->get_pitch(), chassis.imu->get_roll(), chassis.imu->get_heading());

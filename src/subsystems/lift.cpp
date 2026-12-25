@@ -29,7 +29,12 @@ constexpr int SETTLE_MS = 150;       // a preset only counts as arrived once it 
 bool homing = false;
 double target_in = 0;
 bool height_valid = false;   // the distance sensor has a reading
-double in_per_deg = IN_PER_DEG;   // inches of height per rotation-sensor degree (signed), learned by calibrate_rotation() below
+bool using_rotation = false;
+// the height at rotation sensor angles, in the distance sensor's inches (what every tuned height is in), measured over bare floor 2026-12-25 with TEST.
+// if the lift, its string or the rotation sensor is taken apart: measure again
+constexpr double LIFT_CAL[][2] = {{331.70, 1.79}, {326.87, 4.17}, {324.32, 5.12}, {322.04, 6.22}, {314.12, 9.35},
+                                  {308.59, 11.85}, {301.91, 14.76}, {295.14, 17.81}, {291.80, 19.53}, {281.34, 23.82}};
+constexpr double IN_PER_ROT_DEG = 0.4378;   // the average slope, used past the ends of the table
 
 
 void start_ramp_task();
@@ -43,9 +48,8 @@ void initialize() {
   start_seek_task();
 }
 
-// the lift's height comes ONLY from the distance sensor now (the rotation sensor sits on a different shaft: its old degrees-to-height fit no longer holds).
-// position() is that height written as "degrees from the bottom" (0 at the bottom, LIFT_MAX_DEG at the top), so the limits and the screen keep working.
-// the bottom and top heights are LIFT_BOTTOM_IN and LIFT_MAX_DEG * IN_PER_DEG + LIFT_BOTTOM_IN: set LIFT_BOTTOM_IN to what the sensor reads with the lift all the way down.
+// position() is the height written as "degrees from the bottom" (0 at the bottom, LIFT_MAX_DEG at the top), for the limits and the screen.
+// set LIFT_BOTTOM_IN to the height with the lift all the way down.
 constexpr double LIFT_BOTTOM_IN = 1.30;
 
 double position() {
@@ -86,7 +90,7 @@ int contact_filter(int voltage) {
   if (homing && target_in < 3.5) { down_since = 0; return voltage; }   // going to a pickup height (A, B): getting low is the point, no contact stop
   if (now < blocked_until) return 0;   // just touched: don't go further down yet
   double mA = (motor.get_current_draw() + motor_2.get_current_draw()) / 2.0;
-  double dps = std::fabs(rotation.get_velocity()) / 100.0 * std::fabs(in_per_deg) / IN_PER_DEG;   // centidegrees per second -> degrees per second, scaled to the old shaft so the thresholds below still mean the same speed
+  double dps = std::fabs(rotation.get_velocity()) / 100.0 * IN_PER_ROT_DEG / IN_PER_DEG;   // centidegrees per second -> degrees per second, scaled to the old shaft so the thresholds below still mean the same speed
   if (down_since == 0) { down_since = now; down_base = mA; down_speed = dps; contact_loops = 0; return voltage; }
   if (now - down_since < (std::uint32_t)CONTACT_GRACE_MS) { down_base = mA; down_speed = dps; return voltage; }
   bool spike = mA - down_base > CONTACT_SPIKE_MA;
@@ -189,40 +193,36 @@ std::int32_t current_ma() {
   return motor.get_current_draw();
 }
 
-// the lift's height above the floor, from the distance sensor alone (it looks straight down from the claw; over a goal it reads the goal's top, so it can read low there).
-// no reading (too close, too far): the last good value is kept and height_valid goes false.
-// the rotation sensor is only used for SPEED (the brake in update()): its degrees-per-inch is learned again by calibrate_rotation() from how far the distance sensor
-// says the lift moved while the rotation sensor turned, so whatever shaft it sits on, it matches itself within a few moves.
-bool rot_calibrated = false;
-
-void calibrate_rotation(double h) {
-  static bool have = false;
-  static double ref_deg = 0, ref_h = 0;
-  std::int32_t v = rotation.get_velocity();
-  if (v == PROS_ERR || std::abs(v) / 100.0 >= 8) return;   // only while the lift is still (the distance sensor lags while it moves)
-  double deg = rotation.get_position() / 100.0;
-  if (!std::isfinite(deg) || std::fabs(deg) > 1e6) return;
-  if (!have) { ref_deg = deg; ref_h = h; have = true; return; }
-  if (std::fabs(h - ref_h) < 6.0 || std::fabs(deg - ref_deg) < 5.0) return;   // needs a real move to measure from
-  double k = (h - ref_h) / (deg - ref_deg);
-  if (std::fabs(k) > 0.05 && std::fabs(k) < 2.0) {   // a goal or cup under the sensor gives a silly number: ignored
-    in_per_deg = rot_calibrated ? in_per_deg + 0.5 * (k - in_per_deg) : k;
-    rot_calibrated = true;
-    recorder::event("rotcal", k * 1000, in_per_deg * 1000, h);
-  }
-  ref_deg = deg; ref_h = h;
+// the lift's height above the floor. it comes from the rotation sensor, because the distance sensor looks down from the claw and sees whatever is under it:
+// over a stacked goal it read the pile, so the third score thought the lift was already low and dropped the piece from up high.
+// the distance sensor is the backup: used when the rotation sensor is unplugged, or says far LOWER than what is measured (nothing under the claw can do that)
+static double rotation_height_in() {   // -1 = no trustworthy reading
+  std::int32_t p = rotation.get_position();
+  if (p == PROS_ERR) return -1;
+  double deg = std::fmod(p / 100.0, 360.0);
+  if (deg < 0) deg += 360;
+  if (deg < 180 || deg > 345) return -1;
+  constexpr int N = sizeof LIFT_CAL / sizeof LIFT_CAL[0];
+  if (deg >= LIFT_CAL[0][0]) return LIFT_CAL[0][1] - (deg - LIFT_CAL[0][0]) * IN_PER_ROT_DEG;
+  for (int i = 1; i < N; i++)
+    if (deg >= LIFT_CAL[i][0])
+      return LIFT_CAL[i][1] + (deg - LIFT_CAL[i][0]) * (LIFT_CAL[i - 1][1] - LIFT_CAL[i][1]) / (LIFT_CAL[i - 1][0] - LIFT_CAL[i][0]);
+  return LIFT_CAL[N - 1][1] + (LIFT_CAL[N - 1][0] - deg) * IN_PER_ROT_DEG;
 }
 
-double claw_distance_in() {
+double claw_distance_in() {   // the height (the name is from when it was the distance sensor's)
   static double last = 0;
   int mm = claw_distance.get();
-  height_valid = mm > 0 && mm < 9999;
-  if (height_valid) {
-    last = mm / 25.4;
-    calibrate_rotation(last);
-  }
+  bool seen = mm > 0 && mm < 9999;
+  double rot = rotation_height_in();
+  using_rotation = rot >= 0 && !(seen && mm / 25.4 > rot + 5);
+  height_valid = using_rotation || seen;
+  if (height_valid) last = using_rotation ? rot : mm / 25.4;
   return last;
 }
+
+bool on_rotation() { return using_rotation; }
+int sensor_mm() { return claw_distance.get(); }
 
 void toggle_limits() { limits_on = !limits_on; }
 bool limits_enabled() { return limits_on; }

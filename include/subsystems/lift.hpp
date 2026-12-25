@@ -24,7 +24,9 @@ bool touched();   // true for a moment after going down touched something (a goa
 double position();   // degrees above the bottom
 double raw_angle();  // rotation sensor reading
 std::int32_t current_ma();
-double claw_distance_in();
+double claw_distance_in();   // the lift's height (in), from the rotation sensor
+bool on_rotation();          // false = the height is coming from the backup distance sensor
+int sensor_mm();             // the distance sensor itself
 void stop();   // cancels any height it was going to, holds where it is (the abort button)
 void trace(bool on);   // prints the raw distance sensor 100 times a second while on (a debug aid for the lift sway)
 

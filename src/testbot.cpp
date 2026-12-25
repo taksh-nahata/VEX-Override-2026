@@ -48,7 +48,7 @@ static void run() {
     lift::move_to(h, 3000);
     pros::delay(800);
     double mm = 0;
-    for (int i = 0; i < 10; i++) mm += lift::claw_distance_in() * 25.4, pros::delay(50);
+    for (int i = 0; i < 10; i++) mm += lift::sensor_mm(), pros::delay(50);
     add("P,%.1f,%.2f,%.0f", h, lift::raw_angle(), mm / 10);
     save();
   }
