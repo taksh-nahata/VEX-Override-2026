@@ -72,8 +72,8 @@ The robot has odometry, an IMU, three wall sensors and a down-facing lift sensor
 
 ## Curves and tracking
 
-- **Curved moves** (checkbox): a curve is used only when the turn is over 20 degrees, it bends one way only (no S-shapes), and it saves at least `CURVE_COST` (0.5 s) over turn-then-straight. The planner imitates EZ's boomerang to draw and collision-check it; the robot's real curve will differ a little, and it has not run on the robot.
-- **Speed:** full speed until `SLOW_IN` inches from where it stops (14 pickup, 10 score), then `END_SPEED`. Those are at the top of `planner.html`. In the saved code, `SPEED_UP_IN` (6) lets a planned route go faster than the 60 the hand-tuned autons run at; set it to 1000 to hold 60. **Not yet run on the robot at these speeds.**
+- **Curved moves** (checkbox): a curve is used when the turn is over 20 degrees and it is faster than turn-then-straight by `CURVE_COST` (0.1 s). The planner imitates EZ's boomerang to draw and collision-check it; the robot's real curve will differ a little, and it has not run on the robot.
+- **Speed:** full speed until `SLOW_IN` inches from where it stops (12 pickup, 8 score), then `END_SPEED`. Those are at the top of `planner.html`. In the saved code, `SPEED_UP_IN` (6) lets a planned route go faster than the 60 the hand-tuned autons run at; set it to 1000 to hold 60. **Not yet run on the robot at these speeds.**
 - **Kalman wall tracking** (checkbox, on for skills): `align::track` corrects x and y from the wall sensors for the whole auton. The IMU owns the heading. In simulation it cuts the typical error by 20 to 30 percent.
 
 ## The aligner
