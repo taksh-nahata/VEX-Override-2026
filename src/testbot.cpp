@@ -74,6 +74,7 @@ static void run() {
   say("driving", "Y = STOP");
   chassis.pid_targets_reset();
   chassis.drive_sensor_reset();
+  chassis.odom_xyt_set(0_in, 0_in, 0_deg);   // heading 0 = where it sits now, or the first drive swings round to hold the old heading
   chassis.drive_brake_set(pros::E_MOTOR_BRAKE_HOLD);
   point("start");
   lift::move_to(2.0, 3000, 0.4);   // off the floor before driving
