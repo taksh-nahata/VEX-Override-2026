@@ -20,7 +20,7 @@ void default_constants() {
   chassis.pid_angle_exit_stop_speed_set(13_deg / 1000_ms);
 
   chassis.slew_turn_constants_set(5_deg, 50);
-  chassis.slew_drive_constants_set(4_in, 60);   // gentler launch (was 3 in from 70): less wheel slip, so odom stays right. the speed ramps up over this distance
+  chassis.slew_drive_constants_set(1000_in, 60);   // holds drive moves near speed 60: every auton was tuned that way (the old setup bug meant the ramp never finished). 4_in gives the speeds the code asks for, then retune
   chassis.slew_swing_constants_set(5_deg, 70);   // EZ 4: swing slew is degrees now (the release default)
 
   chassis.pid_turn_chain_constant_set(5_deg);

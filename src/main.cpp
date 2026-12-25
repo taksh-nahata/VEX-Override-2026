@@ -5,8 +5,7 @@ ez::Drive chassis(
     {PORT_DRIVE_RF, PORT_DRIVE_RB},  // right
     PORT_IMU,
     2.75,        // wheel diameter, inches
-    600,         // cartridge rpm
-    450          // wheel rpm: 600 cartridge x 36/48 gears (EZ-Template 4 folds the gear ratio into this)
+    450          // wheel rpm (600 rpm cartridge x 36/48 gears). ONLY the wheel rpm: passing 600 too read it as a 450:1 ratio, and pid_drive_set never stopped
 );
 
 ez::tracking_wheel horizontal_tracker(PORT_ODOM_HORIZONTAL, ODOM_HORIZONTAL_WHEEL_DIAMETER, ODOM_HORIZONTAL_OFFSET);
