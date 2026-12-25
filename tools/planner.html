@@ -197,7 +197,11 @@ const defaultTake = s => CUP_SPOTS.some(([x, y]) => x === s.x && y === s.y) ? "c
 const tenth = v => Math.round(v * 10) / 10;
 // lift heights are the tuned ones from tenth_auton, by how many pieces are already on an alliance goal. neutral and center goals are higher by their riser
 const PLACE = [4.2, 5.4, 15], CARRY = [9.5, 14.2, 23.9];
-const autoSpeed = d => Math.round(Math.min(120, Math.max(85, 70 + 1.5 * d)));   // long legs go faster; the last 8 in into a target stay slow
+const autoSpeed = d => Math.round(Math.min(120, Math.max(85, 70 + 1.5 * d)));   // long legs go faster; the last inches into a target are slow
+// ===== speed and curve knobs =====
+const SLOW_IN = { pickup: 14, score: 10 };   // full speed until this far (in) from where it stops, then slow. bigger if it still knocks pins over
+const END_SPEED = { pickup: 35, score: 45 };   // out of 127
+const CURVE_COST = 0.5;   // seconds a curve has to save before it is used: turn-then-straight is the more accurate way
 
 const TURN = 20;   // deg: a drive that starts further off than this turns in place first, less is steered out on the way (path_to_auton.py TURN_FIX)
 
@@ -351,15 +355,15 @@ function build(plan, width = 12) {
       const from = r.vias.length ? r.vias[r.vias.length - 1] : r.pos, base = bearing(from, t);
       for (const H of s.heading != null ? [s.heading] : (detour ? [0,45,-45,90,-90] : [0,15,-15,30,-30,45,-45,60,-60,75,-75,90,-90,120,-120]).map(o => base + o))
       for (const via of detour ? around(from, move(t, H, -reach - 8)) : [[]]) {
-        const end = move(t, H, -reach), straight = Math.abs(wrap(bearing(from, end) - H)) < 8, lead = move(end, H, -8);
+        const end = move(t, H, -reach), straight = Math.abs(wrap(bearing(from, end) - H)) < 8, slow = SLOW_IN[s.type], lead = move(end, H, -slow);
         const pts = [...r.vias, ...via].map(v => ({ x: v.x, y: v.y, speed: v.speed }));
-        if (!straight || dist(from, end) > 12) pts.push({ ...lead, speed: s.speed ?? autoSpeed(dist(from, lead)), approach: true });
-        pts.push({ x: end.x, y: end.y, speed: s.type === "score" ? 70 : 35, end: true });
+        if (!straight || dist(from, end) > slow + 4) pts.push({ ...lead, speed: s.speed ?? autoSpeed(dist(from, lead)), approach: true });
+        pts.push({ x: end.x, y: end.y, speed: END_SPEED[s.type], end: true });
         const bend = pts.length > 1 ? Math.abs(wrap(H - bearing(pts.length > 2 ? pts[pts.length - 3] : r.pos, pts[pts.length - 2]))) : 0;
         const ways = [{ kind: s.type, pts, rev: false, H, endH: straight ? bearing(pts.length > 1 ? pts[pts.length - 2] : r.pos, end) : H, s, i, t }];
-        if (plan.curves !== false && !detour && !r.vias.length && !via.length) for (const straightIn of [8, 4]) {   // one curve instead of turn, drive, turn
-          const lead = move(end, H, -straightIn), b = dist(r.pos, lead) > 6 && boom(r.pos, r.head, lead, H);
-          if (b) ways.push({ ...ways[0], endH: H, pts: [{ ...lead, speed: s.speed ?? 100, approach: true }, { x: end.x, y: end.y, speed: s.type === "score" ? 70 : 35, end: true }],
+        if (plan.curves !== false && !detour && !r.vias.length && !via.length) for (const straightIn of [slow, 8]) {   // one curve instead of turn, drive, turn
+          const lead = move(end, H, -straightIn), b = dist(r.pos, lead) > 6 && Math.abs(wrap(bearing(r.pos, lead) - r.head)) > TURN && boom(r.pos, r.head, lead, H);
+          if (b) ways.push({ ...ways[0], endH: H, pts: [{ ...lead, speed: s.speed ?? 100, approach: true }, { x: end.x, y: end.y, speed: END_SPEED[s.type], end: true }],
             arc: [...b.pts, ...[0.25, 0.5, 0.75, 1].map(k => ({ ...move(lead, H, k * straightIn), h: H }))], len: b.len + straightIn, spun: b.spun });
         }
         for (const m of ways) {
@@ -374,7 +378,7 @@ function build(plan, width = 12) {
           if (r.held && m.carry > 12) for (const p of pts) p.speed = Math.min(p.speed, s.speed ?? 95);   // a high load: gentler
         } else m.lift = s.lift ?? TAKE[s.take ?? defaultTake(s)][1];
         const c = add({ ...r, vias: [] }, m);
-        if (!m.arc) c.cost += Math.max(0, bend - 30) / 90;   // a sharp bend at the lead point overshoots
+        c.cost += m.arc ? CURVE_COST : Math.max(0, bend - 10) / 60;   // a bend at the lead point is a small curve too, and a sharp one overshoots
         tries.push(c);
         }
       }
@@ -411,6 +415,7 @@ function build(plan, width = 12) {
         const p = move(r.pos, r.head, -d), pts = [{ ...p, speed: 110 }], endH = r.head + (a || 0);
         if (a) pts.push({ ...move(p, endH, -L), speed: 110 });
         c = judge(add(r, { kind: "back", pts, rev: true, curve: !!a, endH, i }));
+        if (a) c.cost += CURVE_COST;
       }
       c.look = 0;
       if (next) {   // the turn still owed, and whether there is room for it: otherwise the clean ways are dropped before the next step finds out
@@ -505,10 +510,11 @@ function emit(plan, moves) {
     `// PLAN ${JSON.stringify(plan)}`, `#include "main.h"`, "",
     `extern const align::Pose ${id0}_start = {${st.x}, ${st.y}, ${st.h}};`, `extern const toggles::Color ${id0}_color = ${col};`, "",
     "namespace {   // ===== TOURNAMENT DAY: change these, upload, run =====", "[[maybe_unused]] constexpr int TURN_SPEED = 100;",
+    "[[maybe_unused]] constexpr double SPEED_UP_IN = 6.0;   // ramps from 60 to each move's speed over this many inches. 1000 = never faster than 60",
     "[[maybe_unused]] constexpr int SCORE_OPEN_MS = 300;   // wait after opening on a goal",
     "[[maybe_unused]] constexpr int LOADER_SPEED = 55, LOADER_SPEED_END = 30, LOADER_PAUSE_MS = 300;",
     "[[maybe_unused]] constexpr double LOADER_BACK_IN = 2.0;", ...tune, "}  // namespace", "",
-    `void ${id0}_auton() {`, "  align::start();", ...(plan.track ?? skills ? ["  align::track(true);   // Kalman filter on the wall sensors and the IMU, the whole run"] : []), "  auton::tight_stops(true);", "  auton::fast_stops();", ...(skills ? ["  chassis.pid_turn_chain_constant_set(3_deg);"] : []),
+    `void ${id0}_auton() {`, "  align::start();", "  chassis.slew_drive_constants_set(SPEED_UP_IN * 1_in, 60);", ...(plan.track ?? skills ? ["  align::track(true);   // Kalman filter on the wall sensors and the IMU, the whole run"] : []), "  auton::tight_stops(true);", "  auton::fast_stops();", ...(skills ? ["  chassis.pid_turn_chain_constant_set(3_deg);"] : []),
     ...body.map(l => l ? "  " + l : ""), "}", ""].join("\n");
 }
 

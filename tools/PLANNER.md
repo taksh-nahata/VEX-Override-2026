@@ -46,7 +46,7 @@ The robot has odometry, an IMU, three wall sensors and a down-facing lift sensor
 | Distance drift | Tracking wheels read within ~1% (0.6 in over 60 in) | Unpowered pods, so wheel slip and drive backlash don't count; `align::fix()` at scores | Pod bouncing off the tile when hit or tipping |
 | Stopping short | 0.3-0.7 in with tight exits; 2.4-3.2 in with loose ones | `tight_stops`, `fast_stops`, score/pickup "deeper" values | Raise `_DEEP` if it still happens |
 | Body hits a goal before arriving | Caused the 2.2 / 3.3 in short stops on 12-19 | Footprint sweep from the robot CAD warns in the planner | Turn sweeps are not checked, only straight legs |
-| Acceleration, wheel slip, tipping with lift high | | EZ slew (60 start, 4 in ramp); lift lowers only over the last inches | Watch high-lift turns |
+| Acceleration, wheel slip, tipping with lift high | | EZ slew (60 start, `SPEED_UP_IN` ramp in planned routes); lift lowers only over the last inches | Watch high-lift turns |
 | Lift kick shoves the drive | Seen in earlier runs | Lift starts before or during cruise (`go_async`) | |
 | Low battery | Lower top speed and torque | Drive moves are closed-loop, so distance holds; timing stretches | Swap in a charged battery every match |
 | Hot motors | V5 motors cut power at 55 °C | Brain screen shows the hottest drive motor | Let them cool between skills runs |
@@ -72,7 +72,8 @@ The robot has odometry, an IMU, three wall sensors and a down-facing lift sensor
 
 ## Curves and tracking
 
-- **Curved moves** (checkbox): EZ boomerang to a point just short of the target, then straight in, instead of turn, drive, turn. The planner imitates boomerang to draw and collision-check it; the robot's real curve will differ a little, and it has not run on the robot.
+- **Curved moves** (checkbox): a curve is used only when the turn is over 20 degrees and it saves at least `CURVE_COST` (0.5 s) over turn-then-straight. The planner imitates EZ's boomerang to draw and collision-check it; the robot's real curve will differ a little, and it has not run on the robot.
+- **Speed:** full speed until `SLOW_IN` inches from where it stops (14 pickup, 10 score), then `END_SPEED`. Those are at the top of `planner.html`. In the saved code, `SPEED_UP_IN` (6) lets a planned route go faster than the 60 the hand-tuned autons run at; set it to 1000 to hold 60. **Not yet run on the robot at these speeds.**
 - **Kalman wall tracking** (checkbox, on for skills): `align::track` corrects x and y from the wall sensors for the whole auton. The IMU owns the heading. In simulation it cuts the typical error by 20 to 30 percent.
 
 ## The aligner

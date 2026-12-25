@@ -38,7 +38,7 @@ void run_selected_auton() {
   auton::alliance = auton_options[auton_index].color;
   align::expected = auton_options[auton_index].start;
   toggles::set_color(auton::alliance);
-  auton::tight_stops(false);   // a generated auton can ask for tighter stops, the next one starts from the normal ones again
+  default_constants();   // a planned auton changes speed ramp and stops, the next auton starts from the normal ones again
   {
     char hb[96];
     std::printf("HEALTH %s\n", sensorcheck::check(hb, sizeof hb) ? hb : "OK");   // a dead sensor shows up in the log of every run
