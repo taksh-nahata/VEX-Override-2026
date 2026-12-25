@@ -22,6 +22,8 @@ constexpr int OPEN_MS_PER_IN = 50;    // plus this much per inch of lift height:
 constexpr int OPEN_MS_MAX = 2200;
 constexpr int GRACE_MS = 150;         // ignores the current spike from just starting up
 constexpr int GRIP_MA = 650;          // measured: 520-570 mA spinning empty, 1040-1580 mA gripping. also used to judge a timed-out grab
+constexpr int GOT_MA = 850;           // grabbed(): smoothed current this high means something is in it (logs: empty peaks 750-785 mA, the weakest grip 857)
+constexpr int GOT_LOOPS = 8;          // ... for this many 10 ms loops
 constexpr int HOLD_MA = 1400;         // once the (smoothed) current is at least this, it is pulling on something
 constexpr int STEADY_LOOPS = 100;     // it stops and holds once the current has stayed at HOLD_MA or more for this many 10 ms loops (1 s). a dip only
                                       // takes one away, it doesn't reset
@@ -39,19 +41,21 @@ bool is_closed = false;
 volatile double vel = 0;        // for the brain screen
 volatile int peak = 0;         // highest current since the last close() started, for tuning GRIP_MA
 volatile bool grip_stop = false;  // the last close() has gripped something
+volatile bool got_now = false;    // grabbed()
 
 // background task so the spin doesn't stall driving, and the motor only runs while it has a job
 void initialize() {
   motor.set_brake_mode(pros::E_MOTOR_BRAKE_COAST);  // the ratchet holds the grip, the motor doesn't have to
   static pros::Task runner([] {
     State last = IDLE;
-    int n = 0, steady = 0;
+    int n = 0, steady = 0, loaded = 0;
+    double top_vel = 0;             // free speed of this close, to see it slow down
     std::uint32_t first_high = 0;   // when the current first reached HOLD_MA
     double ma_avg = 0;
     while (true) {
       State s = state;
       std::uint32_t t = pros::millis() - started;
-      if (s != last) { n = 0; steady = 0; first_high = 0; ma_avg = 0; }
+      if (s != last) { n = 0; steady = 0; first_high = 0; ma_avg = 0; loaded = 0; top_vel = 0; if (s != HOLDING) got_now = false; }
       last = s;
       if (s == CLOSING) {
         motor.move_voltage(CLOSE_MV);
@@ -60,6 +64,10 @@ void initialize() {
         ma_avg = n == 0 ? mA : ma_avg * 0.7 + mA * 0.3;   // smoothed, one low reading doesn't count
         vel = std::fabs(motor.get_actual_velocity());
         n++;
+        if (t > GRACE_MS) top_vel = std::max(top_vel, static_cast<double>(vel));
+        bool load = t > GRACE_MS && (ma_avg >= GOT_MA || (top_vel > 60 && vel < 0.6 * top_vel && ma_avg > GRIP_MA));
+        loaded = load ? loaded + 1 : 0;
+        got_now = loaded >= GOT_LOOPS;
         bool high = t > GRACE_MS && ma_avg >= HOLD_MA;
         if (high && first_high == 0) first_high = pros::millis();
         steady = high ? steady + 1 : (steady > 0 ? steady - 1 : 0);
@@ -180,6 +188,7 @@ void toggle() {
 std::int32_t peak_ma() { return peak; }
 int velocity_rpm() { return (int)vel; }
 bool gripped() { return grip_stop; }
+bool grabbed() { return state == CLOSING ? got_now : state == HOLDING && grip_stop; }
 std::int32_t current_ma() { return motor.get_current_draw(); }
 const char* state_name() { return state == CLOSING ? "closing" : state == OPENING ? "opening" : state == HOLDING ? "holding" : is_closed ? "closed" : "open"; }
 

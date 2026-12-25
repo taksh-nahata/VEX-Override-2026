@@ -64,6 +64,25 @@ void seat(double x, double y) {
   } else if (std::fabs(ahead) > 0.75) drive(ahead, 50);
 }
 
+void drive_until_grab(double x, double y) {
+  if (claw::grabbed()) { chassis.pid_wait(); return; }   // already holding one: nothing to detect
+  std::uint32_t t0 = pros::millis(), moved_at = t0;
+  double px = chassis.odom_x_get(), py = chassis.odom_y_get();
+  while (pros::millis() - t0 < 4000 && pros::millis() - moved_at < 300) {
+    double left = std::hypot(x - chassis.odom_x_get(), y - chassis.odom_y_get());
+    if (claw::grabbed() && left < 10) {   // only near the spot: a bump further out is not the piece
+      pros::delay(60);                    // pulls it in the last bit
+      chassis.drive_mode_set(ez::DISABLE);
+      chassis.drive_set(0, 0);
+      return;
+    }
+    if (left < 1) break;
+    if (std::hypot(chassis.odom_x_get() - px, chassis.odom_y_get() - py) > 0.25) px = chassis.odom_x_get(), py = chassis.odom_y_get(), moved_at = pros::millis();
+    pros::delay(10);
+  }
+  chassis.pid_wait();
+}
+
 void regrab(double x, double y) {
   double h = chassis.odom_theta_get() * M_PI / 180.0;
   claw::close();

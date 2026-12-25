@@ -25,6 +25,7 @@ std::int32_t current_ma();
 int velocity_rpm();
 std::int32_t peak_ma();  // highest current during the last close
 bool gripped();          // the last close has gripped something
+bool grabbed();          // fast version, for ending a move early: something is in the claw right now (80 ms of load), long before closed()
 const char* state_name();
 
 }  // namespace claw

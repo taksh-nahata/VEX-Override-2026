@@ -13,7 +13,8 @@ Misses at a tournament: change the `_DEEP` / `_RIGHT` numbers at the top of `pla
 - **Whole route:** tries many approach angles and back-out distances at every target together, and keeps the fastest route that hits nothing. A pinned approach, back out or speed is left alone.
 - **Speed:** 85-120 by leg length; the last 8 in into a goal (70) or pin (35) stays slow.
 - **Motion:** turns under 20 deg are steered out while driving; back-outs flow into the next move unless a wall check needs a stop.
-- **Lift:** carry height = release height + **carry clearance** (setting, 5 in). This is lower than `tenth_auton`'s 14.2 / 23.9, so watch the held piece on the first run and raise it if it clips.
+- **Lift:** worked out from the field CAD (pins and cups 6.5 in, nesting 3.15 in, neutral goals start with a pin) and the lift presets (pick up a cup + pin at 1.65, a pin off a cup at 3.6). Carry = top of the stack + 1.65 + **carry clearance** (1 in); place = 0.75 in above where it nests, never under 4.2. On the left route that is carry 5.9 / 9.3 / 15.9 and place 4.2 / 5.9 / 12.5 (`tenth_auton`: 9.5 / 14.2 / 23.9 and 4.2 / 5.4 / 15). Carry is much lower, so watch the first run.
+- **Grab:** a pickup move ends as soon as the claw current or speed shows it has the piece. A high load (carry over 12 in) drives no faster than 95.
 
 The time shown is an estimate, not measured.
 

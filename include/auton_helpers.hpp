@@ -34,6 +34,7 @@ void go_to_facing(double x, double y, double heading_deg, int speed = 100, doubl
 
 void wait(int ms);
 void seat(double x, double y);     // after align::fix() moved the odom: if the robot isn't at x, y after all, goes there (backs off and re-approaches for a sideways miss)
+void drive_until_grab(double x, double y);   // waits out a pickup move to x, y, and ends it the moment the claw has the piece
 void regrab(double x, double y);   // a missed pickup at x, y: backs off, re-reads the walls, comes in again 2 in deeper
 void settle(int max_ms = 800);   // after a move: waits until the robot has really stopped moving (use before lowering the lift or dropping something)
 // call right after starting a drive: waits until it has gone travel_in inches (past its speed-up), then starts the lift going (doesn't wait for it).
