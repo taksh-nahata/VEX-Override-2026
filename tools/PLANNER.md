@@ -72,4 +72,4 @@ The robot has odometry, an IMU, three wall sensors and a down-facing lift sensor
 
 ## The aligner
 
-The bottom plate (8 in wide, 3.22 in radius notch, front flush with the drive rails) is wider than a goal's body (about 2.15 in radius), so driving straight in centers a goal that is up to about 1 in off. A score drives in 0.5 in further, never shuffles sideways afterwards, and backs out at least 4 in straight before turning.
+From the field CAD, about 1 in off the floor: an alliance goal's body is about 2.15 in radius, but a neutral or center goal's base is 3.22. The current plate (8 in wide, 3.22 in radius notch, front flush with the drive rails) therefore fits a neutral goal exactly and leaves an alliance goal about 1 in loose, so the route still corrects sideways errors with the wall sensors. It backs out at least 4 in straight before turning.

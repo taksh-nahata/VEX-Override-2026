@@ -411,7 +411,7 @@ function emit(plan, moves) {
       n++;
       const id = { score: "S", pickup: "P", load: "L", toggle: "T" }[m.sub ?? m.kind] + n, u = unit(m.H - st.h + (m.sub === "toggle" ? 180 : 0)), r = unit(m.H - st.h + 90);
       tune.push("", `// ${id}: step ${m.i + 1}, ${what} at field (${m.t.x}, ${m.t.y})`,
-        `constexpr double ${id}_DEEP = ${m.kind === "score" ? "0.5" : "0.0"};    // + goes further in (it stopped short)${m.kind === "score" ? ". 0.5 goes further into the aligner" : ""}`,
+        `constexpr double ${id}_DEEP = 0.0;    // + goes further in (it stopped short)`,
         `constexpr double ${id}_RIGHT = 0.0;   // + shifts to the robot's right (it arrived left)`);
       for (const q of end ? [...names, end] : names) if (q.p.end || q.p.approach) {
         const k = id + (q.p.end ? "" : "_IN");
@@ -437,7 +437,7 @@ function emit(plan, moves) {
     const flow = (m.kind === "back" || m.kind === "out") && !m.rays.length && m !== moves[moves.length - 1];   // nothing needs it stopped here: flow into the next move
     body.push(names.length === 1 ? `chassis.pid_odom_set(${pt(first)}, true);` : `chassis.pid_odom_set({${names.map(pt).join(",\n                        ")}}, true);`, m.kind === "pickup" ? `auton::drive_until_grab(${last.x}, ${last.y});   // stops the moment it has it` : flow ? "chassis.pid_wait_quick_chain();" : "chassis.pid_wait();");
     if (m.kind === "score") {
-      if (m.rays.length) body.push("align::fix();   // the walls correct the odom. no sideways shuffle: the aligner funnels the goal to the middle");
+      if (m.rays.length) body.push(`if (align::fix()) auton::seat(${last.x}, ${last.y});   // the walls correct the odom, then it moves to where it should be`);
       body.push(`lift::move_to(${m.lift}, 800, 0.4);`, "claw::open();", "pros::delay(SCORE_OPEN_MS);   // the piece lets go", `lift::go_async(${tenth(m.lift + 3.5)});   // the open claw lifts off it while backing out`);
     } else if (m.kind === "pickup") {
       body.push(m.s.retry === false ? "claw::grab(450);" : `if (!claw::grab(450)) auton::regrab(${last.x}, ${last.y});   // the claw current says it missed: back off and come in again`, "claw::keep_closing();");
@@ -520,6 +520,7 @@ if (typeof document !== "undefined") {
         straight(b, b.speed, m.kind === "back" ? h : h + wrap(course - h));
       }
       for (const l of legs) l.lift = target;
+      if (m.kind === "pickup") for (const l of legs) l.near = m.t;
       if (m.kind === "score") {
         turnTo(m.H);
         go(a, h, 0.6, { lift: m.lift, event: { type: "place", at: m.t, top: m.top } });
@@ -547,15 +548,21 @@ if (typeof document !== "undefined") {
     const template = piecesAt({ x: 0, y: A }), pinOnly = template.filter(p => p.z0 > 3);
     const moved = {}, extra = [], placed = [];
     let held = plan.preload ? (plan.preloadKind === "cuppin" ? template : pinOnly).map(p => ({ p, copy: true, low: plan.preloadKind === "cuppin" ? 0 : 3.3 })) : [];
+    const hold = plan.robot.reach - plan.robot.sdeep, got = new Set();   // where the route puts a held piece: that spot lands on the goal
+    const take = l => { got.add(l.i); held = [...held, ...piecesAt(l.near || l.event.at).filter(p => moved[p.i] === undefined && !held.some(q => q.p === p)).map(p => ({ p, low: 0 }))]; };
     for (const l of run) {
       if (l.t0 > time) break;
       const k = Math.min(1, (time - l.t0) / (l.t1 - l.t0 || 1));
       pose = { x: l.a.x + (l.b.x - l.a.x) * k, y: l.a.y + (l.b.y - l.a.y) * k, h: l.h0 + (l.h1 - l.h0) * k };
       lift = l.z0 + (l.z1 - l.z0) * Math.min(1, k * 1.5);
+      if (l.near && !got.has(l.i)) {
+        const c = Math.cos(pose.h * R), s = Math.sin(pose.h * R), dx = l.near.x - pose.x, dy = l.near.y - pose.y, ahead = dx * s + dy * c;
+        if (ahead > 0 && ahead <= hold && Math.abs(dx * c - dy * s) < 2) take(l);
+      }
       if (!l.event || k < 1) continue;
       if (l.event.type === "grab") {
-        const got = l.event.load ? template.map(p => ({ p, copy: true, low: 0 })) : piecesAt(l.event.at).filter(p => moved[p.i] === undefined).map(p => ({ p, low: 0 }));
-        held = [...held, ...got];
+        if (l.event.load) held = [...held, ...template.map(p => ({ p, copy: true, low: 0 }))];
+        else if (!got.has(l.i)) take(l);
       } else {
         const low = Math.min(...held.map(q => q.p.z0 - q.low), 99);
         for (const q of held) placed.push({ ...q, dx: l.event.at.x - q.p.x, dy: l.event.at.y - q.p.y, dz: l.event.top - NEST - low - q.low });
@@ -564,7 +571,7 @@ if (typeof document !== "undefined") {
       }
     }
     for (const q of placed) q.copy ? extra.push([q.p.i, q.dx, q.dy, q.dz]) : moved[q.p.i] = [q.dx, q.dy, q.dz];
-    const grip = at(pose, pose.h, 0, plan.robot.reach), low = Math.min(...held.map(q => q.p.z0 - q.low), 99);
+    const grip = at(pose, pose.h, 0, hold), low = Math.min(...held.map(q => q.p.z0 - q.low), 99);
     for (const q of held) {
       const off = [grip.x - q.p.x, grip.y - q.p.y, lift - HANG - low - q.low];
       q.copy ? extra.push([q.p.i, ...off]) : moved[q.p.i] = off;

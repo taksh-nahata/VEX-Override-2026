@@ -52,6 +52,18 @@ void back_to(double x, double y, int speed) {
 
 void wait(int ms) { pros::delay(ms); }
 
+void seat(double x, double y) {
+  double deg = chassis.odom_theta_get(), h = deg * M_PI / 180.0;
+  double dx = x - chassis.odom_x_get(), dy = y - chassis.odom_y_get();
+  double ahead = dx * std::sin(h) + dy * std::cos(h), side = dx * std::cos(h) - dy * std::sin(h);
+  if (std::hypot(ahead, side) > 4.0) return;   // too big to be drift: a bad reading
+  if (std::fabs(side) > 1.25) {   // it can't step sideways: back off, drive in again on the corrected odom, square up
+    drive(-6, 60);
+    go_to(x, y, 50);
+    turn_to(deg, 60);
+  } else if (std::fabs(ahead) > 0.75) drive(ahead, 50);
+}
+
 void drive_until_grab(double x, double y) {
   if (claw::grabbed()) { chassis.pid_wait(); return; }   // already holding one: nothing to detect
   std::uint32_t t0 = pros::millis(), moved_at = t0;

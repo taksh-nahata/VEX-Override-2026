@@ -33,6 +33,7 @@ void back_to(double x, double y, int speed = 100);                     // odom: 
 void go_to_facing(double x, double y, double heading_deg, int speed = 100, double handover_in = 2.5);
 
 void wait(int ms);
+void seat(double x, double y);     // after align::fix() moved the odom: if the robot isn't at x, y after all, goes there (backs off and re-approaches for a sideways miss)
 void drive_until_grab(double x, double y);   // waits out a pickup move to x, y, and ends it the moment the claw has the piece
 void regrab(double x, double y);
 double along(double x, double y);   // inches to the point along the way the robot faces (negative = it is behind)
