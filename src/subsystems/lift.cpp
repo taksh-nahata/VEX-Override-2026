@@ -313,7 +313,8 @@ void update(int stick) {
     last_t = now;
   }
 
-  if (homing && sees_something) {
+  if (homing && !sees_something) { move(0); return; }   // one bad reading must not cancel the preset: hold, and carry on at the next good one
+  if (homing) {
     double error = target_in - height_in;
     if (std::fabs(error) > TOLERANCE_IN) {
       arrived_since = 0;

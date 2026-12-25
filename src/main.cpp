@@ -186,6 +186,7 @@ void drive_with_anti_tip() {
 
   // imu is sideways so roll is the forward/back tilt
   double tilt = chassis.imu->get_roll() - level_tilt;
+  if (!std::isfinite(tilt)) tilt = 0;   // an unplugged IMU reads infinity: the lean push must not drive the robot off
   double lean = std::fabs(tilt) - LEAN_DEADBAND_DEG;
   double push = LEAN_PUSH_ON && lean > 0 ? BALANCE_SIGN * (tilt > 0 ? 1 : -1) * lean * BALANCE_GAIN * lift_t : 0;
 
@@ -251,6 +252,7 @@ void opcontrol() {
             recorder::replay_end();
             align::track(false);
             testbot::stop();
+            lift::trace(false);           // or it keeps printing and drowns the next recording print
             master.print(2, 0, "STOPPED       ");
             while (master.get_digital(pros::E_CONTROLLER_DIGITAL_Y)) pros::delay(20);
             break;

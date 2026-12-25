@@ -121,6 +121,7 @@ static void run() {
   say("driving", "Y = STOP");
   hands_on(false);
   zero();
+  lift::move_to(2.0, 3000, 0.4);   // off the floor before driving
   chassis.pid_drive_set(24_in, 70, true);
   moved(10, "forward24");
   for (int h : {90, 180, 270, 360}) {
