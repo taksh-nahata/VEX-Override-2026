@@ -4,8 +4,8 @@
 
 #include "main.h"
 
-// TEST: a guided run that measures what the wall sensors, the odom and tools/planner.html need. pick TEST on the controller, press DOWN, do what the
-// controller screen says. everything goes to /usd/test.txt, and tapping the Brain screen afterwards prints it over USB (no SD card needed).
+// TEST: a short drive that checks the straight drives stop where told and how far the odom drifts. pick TEST on the controller, press DOWN, press A.
+// everything goes to /usd/test.txt, and tapping the Brain screen afterwards prints it over USB (no SD card needed).
 namespace testbot {
 
 static std::string data;
@@ -92,49 +92,34 @@ static void hands_on(bool on) {   // on: the drive lets go so the robot can be p
   chassis.drive_brake_set(on ? pros::E_MOTOR_BRAKE_COAST : pros::E_MOTOR_BRAKE_HOLD);
 }
 
+// drive check only: still at the start, out and back on straights and a curve, still at the start again. the wall readings before and after are the
+// truth the odom is compared with. press A once, it does the rest
 static void run() {
   static pros::Task task(sampler);
   data.clear();
-  data.reserve(300000);
+  data.reserve(100000);
   saved = 0;
-  add("H,test1,%lu", static_cast<unsigned long>(pros::millis()));
-  for (int k = 0; k < ALIGN_N; k++)
-    add("S,%d,%.2f,%.2f,%.0f,%.2f", ALIGN_SENSORS[k].port, ALIGN_SENSORS[k].x, ALIGN_SENSORS[k].y, ALIGN_SENSORS[k].deg, ALIGN_SENSORS[k].z);
-  add("O,%.3f,%.3f", ODOM_VERTICAL_OFFSET, ODOM_HORIZONTAL_OFFSET);
-  hands_on(true);
-
-  // 1: what the sensors read at the two start spots, put down three times each
-  const char* spots[] = {"LEFT start", "RIGHT start"};
-  for (int side = 0; side < 2; side++)
-    for (int k = 1; k <= 3; k++) {
-      char title[16];
-      std::snprintf(title, sizeof title, "%d/6 pick up,", side * 3 + k);
-      press_a(title, spots[side], "set down, A");
-      zero();
-      begin(side * 3 + k, spots[side]);
-      pros::delay(1500);
-      end();
-    }
-
-  // 2: drives by itself from the left start
+  add("H,drive2,%lu", static_cast<unsigned long>(pros::millis()));
   press_a("LEFT start.", "IT WILL DRIVE", "4ft clear, A");
   say("driving", "Y = STOP");
-  hands_on(false);
   zero();
+  begin(1, "start");
+  pros::delay(1500);
+  end();
   lift::move_to(2.0, 3000, 0.4);   // off the floor before driving
-  // everything happens 10 in out from the wall behind the start: the back is only ~1 in from it, so turning or curving in there would hit it
+
+  // everything happens 10 in out from the wall behind the start: the back is only ~1 in from it
   chassis.pid_drive_set(10_in, 60, true);
   moved(9, "off_wall");
+  if (std::fabs(chassis.odom_y_get() - 10) > 4) {   // the straight drive did not stop where told: end here, before it runs into something
+    hands_on(false);
+    add("E,drive_wrong,%.2f", chassis.odom_y_get());
+    save();
+    say("DRIVE WRONG", "stopped", "send file");
+    return;
+  }
   chassis.pid_drive_set(24_in, 70, true);
   moved(10, "forward24");
-  for (int h : {90, 180, 270, 360}) {
-    chassis.pid_turn_set(h * 1_deg, 70);
-    moved(11, "turn_cw");
-  }
-  for (int h : {270, 180, 90, 0}) {
-    chassis.pid_turn_set(h * 1_deg, 70);
-    moved(12, "turn_ccw");
-  }
   chassis.pid_drive_set(-24_in, 70, true);
   moved(13, "back24");
   chassis.pid_drive_set(24_in, 110, true);
@@ -147,61 +132,14 @@ static void run() {
   moved(17, "curve_back");
   chassis.pid_turn_set(0_deg, 70);
   moved(18, "square_up");
-
-  // 3: the lift by itself
-  say("lift moving", "stand clear");
-  for (double h : {2.0, 4.2, 5.4, 9.5, 14.2, 15.0, 23.9, 9.5, 2.0}) {
-    begin(20, "lift");
-    std::uint32_t t0 = pros::millis();
-    lift::move_to(h, 3000, 0.4);
-    add("L,%.1f,%.2f,%lu", h, lift::claw_distance_in(), static_cast<unsigned long>(pros::millis() - t0));
-    pros::delay(400);
-    end();
-  }
-  chassis.pid_drive_set(-10_in, 40, true);   // back to the start spot, lift down
+  chassis.pid_drive_set(-10_in, 40, true);
   moved(19, "back_to_start");
-  hands_on(true);
-
-  // 4: the claw, empty and then on a pin (it keeps the pin)
-  press_a("claw test:", "keep it EMPTY");
-  claw::open();
-  pros::delay(700);
-  for (int full = 0; full < 2; full++) {
-    if (full) {
-      claw::open();
-      press_a("stand a PIN in", "the open claw");   // on the floor, so it stays there when you let go
-    }
-    std::uint32_t t0 = pros::millis();
-    bool got = claw::grab(1500);
-    add("C,%d,%d,%ld,%lu", full, got, static_cast<long>(claw::peak_ma()), static_cast<unsigned long>(pros::millis() - t0));
-    if (full && got) claw::keep_closing();
-  }
-
-  // 5: pushed by hand from the start to the goal, then to a pickup: where the robot really has to be
-  lift::move_to(4.2, 3000, 0.4);
-  press_a("LEFT start,", "holding pin");
-  zero();
-  begin(30, "push_to_goal");
-  press_a("PUSH: pin over", "auton's goal", "then press A");
-  end();
-  begin(31, "at_goal");
-  pros::delay(1000);
-  end();
-  claw::open();
-  pros::delay(700);
-  lift::move_to(9.5, 3000, 0.4);   // up off the goal first: lowering here would drive the claw into it
-  press_a("pull robot", "off the goal");
-  lift::move_to(2.0, 3000, 0.4);
-  begin(32, "push_to_pickup");
-  press_a("PUSH: claw on", "auton's 1st", "pickup, A");
-  end();
-  begin(33, "at_pickup");
-  pros::delay(1000);
+  begin(2, "end");
+  pros::delay(1500);
   end();
 
   add("E,done");
   save();
-  hands_on(false);
   say("DONE. send file", pros::usd::is_installed() ? "SD: test.txt" : "no SD card:", pros::usd::is_installed() ? "" : "laptop+tap scr");
 }
 
