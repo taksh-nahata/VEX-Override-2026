@@ -495,6 +495,7 @@ function emit(plan, moves) {
       body.push(`auton::square_to(${f(wrap(m.H - st.h))}, ${lane});   // square to the wall, checked on the wall sensors`);
       if (m.sub === "load") body.push(`lift::go_async(${m.lift});`, "claw::close();", "claw::close_now();",
         `auton::ease_in(${at}, LOADER_SPEED, LOADER_SPEED_END);`,
+        "pros::delay(250);   // the claw was already closing on the way in, so grab() does not wait: the piece needs a moment to show in the current",
         m.s.retry === false ? "claw::grab(450);" : `if (!claw::grab(450)) auton::reload(${at});`, "claw::keep_closing();",
         "auton::drive(-LOADER_BACK_IN, 60);   // a little out, wait for the pin and cup to settle, then the rest", "pros::delay(LOADER_PAUSE_MS);", `auton::drive(auton::along(${lane}), 60);`);
       else body.push(`auton::drive(auton::along(${at}), 50);   // backs into the wall`, "auton::flip_toggles(2500);", `auton::drive(auton::along(${lane}), 60);`);

@@ -117,6 +117,8 @@ void initialize() {
 void disabled() {
   auton::lift_when_cancel();   // a field "disable" kills the auton mid-run: end its replay log so it is saved
   align::track(false);
+  lift::stop();         // or driver control starts with the lift still going to the auton's last height
+  lift::trace(false);
   recorder::replay_end();
   while (true) {
     cycle_auton_selection();
