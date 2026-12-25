@@ -365,7 +365,8 @@ function build(plan, width = 12) {
 
   function withBacks(list, i, load) {
     const next = plan.steps[i + 1];
-    return best(list.flatMap(r => (plan.steps[i].back != null ? [{ d: plan.steps[i].back }] : backOuts(r, next, load)).map(({ d, a, L }) => {
+    // at least 4 in back: the goal has to be out of the aligner before any turn
+    return best(list.flatMap(r => (plan.steps[i].back != null ? [{ d: Math.max(4, plan.steps[i].back) }] : backOuts(r, next, load)).map(({ d, a, L }) => {
       let c = { ...r };
       if (d > 0) {
         const p = move(r.pos, r.head, -d), pts = [{ ...p, speed: 110 }], endH = r.head + (a || 0);
@@ -410,7 +411,7 @@ function emit(plan, moves) {
       n++;
       const id = { score: "S", pickup: "P", load: "L", toggle: "T" }[m.sub ?? m.kind] + n, u = unit(m.H - st.h + (m.sub === "toggle" ? 180 : 0)), r = unit(m.H - st.h + 90);
       tune.push("", `// ${id}: step ${m.i + 1}, ${what} at field (${m.t.x}, ${m.t.y})`,
-        `constexpr double ${id}_DEEP = 0.0;    // + goes further in (it stopped short)`,
+        `constexpr double ${id}_DEEP = ${m.kind === "score" ? "0.5" : "0.0"};    // + goes further in (it stopped short)${m.kind === "score" ? ". 0.5 goes further into the aligner" : ""}`,
         `constexpr double ${id}_RIGHT = 0.0;   // + shifts to the robot's right (it arrived left)`);
       for (const q of end ? [...names, end] : names) if (q.p.end || q.p.approach) {
         const k = id + (q.p.end ? "" : "_IN");
@@ -436,7 +437,7 @@ function emit(plan, moves) {
     const flow = (m.kind === "back" || m.kind === "out") && !m.rays.length && m !== moves[moves.length - 1];   // nothing needs it stopped here: flow into the next move
     body.push(names.length === 1 ? `chassis.pid_odom_set(${pt(first)}, true);` : `chassis.pid_odom_set({${names.map(pt).join(",\n                        ")}}, true);`, m.kind === "pickup" ? `auton::drive_until_grab(${last.x}, ${last.y});   // stops the moment it has it` : flow ? "chassis.pid_wait_quick_chain();" : "chassis.pid_wait();");
     if (m.kind === "score") {
-      if (m.rays.length) body.push(`if (align::fix()) auton::seat(${last.x}, ${last.y});   // the walls correct the odom, then it moves to where it should be`);
+      if (m.rays.length) body.push("align::fix();   // the walls correct the odom. no sideways shuffle: the aligner funnels the goal to the middle");
       body.push(`lift::move_to(${m.lift}, 800, 0.4);`, "claw::open();", "pros::delay(SCORE_OPEN_MS);   // the piece lets go", `lift::go_async(${tenth(m.lift + 3.5)});   // the open claw lifts off it while backing out`);
     } else if (m.kind === "pickup") {
       body.push(m.s.retry === false ? "claw::grab(450);" : `if (!claw::grab(450)) auton::regrab(${last.x}, ${last.y});   // the claw current says it missed: back off and come in again`, "claw::keep_closing();");
@@ -579,6 +580,19 @@ if (typeof document !== "undefined") {
     if (fill) g.fillStyle = fill, g.fill(); if (stroke) g.strokeStyle = stroke, g.lineWidth = 1, g.stroke();
   };
   const rect = (x0, y0, x1, y1, color) => { g.fillStyle = color; g.fillRect(X(x0), Y(y1), (x1 - x0) * S(), (y1 - y0) * S()); };
+  const tint = (c, k) => `rgb(${[1, 3, 5].map(i => Math.min(255, parseInt(c.slice(i, i + 2), 16) * k) | 0)})`;
+  // one field part from above: its shadow, then its cross-sections bottom to top, lighter the higher they are
+  function solid([, color, z0, z1, xy, rings], dx = 0, dy = 0) {
+    const off = (a, step, ox, oy) => { const out = []; for (let i = 0; i < a.length; i += step) out.push(a[i] + ox, a[i + 1] + oy); return out; };
+    poly(off(xy, 2, dx + (z1 - z0) * 0.22, dy + (z1 - z0) * 0.3), "#0000002e");
+    if (!rings || rings.length < 2 || Math.abs(rings[0][2] - rings[0][20]) > 0.8) return poly(off(xy, 2, dx, dy), color, "#0007");
+    const up = [...rings].sort((a, b) => a[2] - b[2]);
+    for (const r of up) poly(off(r, 3, dx, dy), tint(color, 0.7 + 0.45 * (r[2] - z0) / (z1 - z0 || 1)), "#0005");
+    if (!PIN_COLORS.includes(color)) {   // a cup or goal is hollow at the top
+      const r = off(up.at(-1), 3, dx, dy), cx = r.filter((_, i) => !(i & 1)).reduce((a, b) => a + b) / 12, cy = r.filter((_, i) => i & 1).reduce((a, b) => a + b) / 12;
+      poly(r.map((v, i) => (i & 1 ? cy : cx) + (v - (i & 1 ? cy : cx)) * 0.72), tint(color, 0.55));
+    }
+  }
   function robot(p, h, alpha) {
     g.save(); g.globalAlpha = alpha; g.translate(X(p.x), Y(p.y)); g.rotate(h * R);
     if (sprite) g.drawImage(sprite, -10 * S(), -10 * S(), 20 * S(), 20 * S());
@@ -592,11 +606,8 @@ if (typeof document !== "undefined") {
     rect(-73.8, -73.8, 73.8, 73.8, "#202126");
     for (let i = -3; i < 3; i++) for (let j = -3; j < 3; j++) rect(i * A + .12, j * A + .12, (i + 1) * A - .12, (j + 1) * A - .12, (i + j) & 1 ? "#6f7176" : "#75777c");
     g.strokeStyle = "#9a9da4"; g.lineWidth = Math.max(1, .35 * S()); g.strokeRect(X(-HALF), Y(HALF), 2 * HALF * S(), 2 * HALF * S());
-    for (const [kind, color, , , xy] of FIELD) if (kind !== "piece") poly(xy, color, "#0006");
-    FIELD.forEach(([kind, color, , , xy], i) => {
-      if (kind !== "piece" || now.moved[i] !== undefined) return;
-      poly(xy, color, "#0008");
-    });
+    for (const e of FIELD) if (e[0] !== "piece") solid(e);
+    FIELD.forEach((e, i) => { if (e[0] === "piece" && now.moved[i] === undefined) solid(e); });
     g.lineCap = g.lineJoin = "round";
     for (const m of moves) {
       const on = sel < 0 || m.i === sel;
@@ -611,7 +622,7 @@ if (typeof document !== "undefined") {
     }
     robot(now.pose, now.pose.h, 1);
     // carried and scored pieces, over the robot
-    const shift = (i, [dx, dy]) => { const [, color, , , xy] = FIELD[i]; poly(xy.map((v, k) => v + (k & 1 ? dy : dx)), color, "#0008"); };
+    const shift = (i, [dx, dy]) => solid(FIELD[i], dx, dy);
     Object.entries(now.moved).forEach(([i, o]) => o && shift(+i, o));
     for (const [i, x, y] of now.extra) shift(i, [x, y]);
     g.font = `${Math.max(10, 2.6 * S())}px Consolas, monospace`; g.textAlign = "center"; g.textBaseline = "middle";

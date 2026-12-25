@@ -69,3 +69,7 @@ The robot has odometry, an IMU, three wall sensors and a down-facing lift sensor
 - **Map / 3D:** 3D shows the field from its CAD and your robot driving the route (drag to look, scroll to zoom, Follow robot). Add steps on the map.
 - **Bottom bar:** one block per step, sized by its time; drag it to move through the run, Space plays.
 - **Files:** `field_data.js` (field), `robot_mesh.js` (robot model, optional), `view3d.js` (3D). Keep them next to `planner.html`.
+
+## The aligner
+
+The bottom plate (8 in wide, 3.22 in radius notch, front flush with the drive rails) is wider than a goal's body (about 2.15 in radius), so driving straight in centers a goal that is up to about 1 in off. A score drives in 0.5 in further, never shuffles sideways afterwards, and backs out at least 4 in straight before turning.

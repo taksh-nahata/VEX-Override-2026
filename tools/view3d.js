@@ -1,4 +1,5 @@
 // 3D view of the field and robot, plain WebGL (no libraries, works offline). needs field_data.js (FIELD) and robot_mesh.js (ROBOT_MESH).
+const PIN_COLORS = ["#f2ba2b", "#ff3d49", "#0087e0"];
 function View3D(canvas) {
   const gl = canvas.getContext("webgl", { antialias: true, preserveDrawingBuffer: true });
   if (!gl) return null;
@@ -6,19 +7,21 @@ function View3D(canvas) {
   const prog = gl.createProgram();
   gl.attachShader(prog, shader(gl.VERTEX_SHADER, `
     attribute vec3 pos, nor, col; attribute float lift;
-    uniform mat4 vp; uniform vec3 off; uniform vec2 rot; uniform float dz;
+    uniform mat4 vp; uniform vec3 off; uniform vec2 rot; uniform float dz, shadow;
     varying vec3 vc;
     void main() {
       vec3 p = vec3(off.x + pos.x * rot.x + pos.y * rot.y, off.y - pos.x * rot.y + pos.y * rot.x, pos.z + off.z + dz * lift);
       vec3 n = vec3(nor.x * rot.x + nor.y * rot.y, -nor.x * rot.y + nor.y * rot.x, nor.z);
-      vc = col * (0.5 + 0.55 * abs(dot(n, normalize(vec3(-0.35, -0.5, 0.8)))));
+      float d = abs(dot(n, normalize(vec3(-0.35, -0.5, 0.8))));   // key light, a weak fill from the other side, a little shine
+      vc = col * (0.42 + 0.52 * d + 0.14 * abs(dot(n, normalize(vec3(0.8, 0.3, 0.3))))) + vec3(0.16 * pow(abs(dot(n, normalize(vec3(-0.25, -0.55, 0.8)))), 28.0));
+      if (shadow > 0.5) { p = vec3(p.x + 0.44 * p.z, p.y + 0.62 * p.z, 0.03); vc = vec3(0.29, 0.295, 0.31); }
       gl_Position = vp * vec4(p, 1.0);
     }`));
   gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, "precision mediump float; varying vec3 vc; void main() { gl_FragColor = vec4(vc, 1.0); }"));
   gl.linkProgram(prog);
   gl.useProgram(prog);
   const at = n => gl.getAttribLocation(prog, n), un = n => gl.getUniformLocation(prog, n);
-  const A = { pos: at("pos"), nor: at("nor"), col: at("col"), lift: at("lift") }, U = { vp: un("vp"), off: un("off"), rot: un("rot"), dz: un("dz") };
+  const A = { pos: at("pos"), nor: at("nor"), col: at("col"), lift: at("lift") }, U = { vp: un("vp"), off: un("off"), rot: un("rot"), dz: un("dz"), shadow: un("shadow") };
   for (const k in A) gl.enableVertexAttribArray(A[k]);
   gl.enable(gl.DEPTH_TEST);
 
@@ -48,9 +51,10 @@ function View3D(canvas) {
 
   // field: foam tiles, the perimeter, then every CAD part (pins and cups separately so they can be carried)
   const floor = [];
-  for (let i = -3; i < 3; i++) for (let j = -3; j < 3; j++) {
-    const s = HALF / 3, rgb = (i + j) & 1 ? [112, 114, 119] : [118, 120, 125];
-    box(floor, i * s + 0.12, (i + 1) * s - 0.12, j * s + 0.12, (j + 1) * s - 0.12, -0.6, 0, rgb);
+  for (let i = -24; i < 24; i++) for (let j = -24; j < 24; j++) {   // foam tiles: a faint grain, a seam every 8 cells
+    const s = HALF / 24, base = (Math.floor(i / 8) + Math.floor(j / 8)) & 1 ? 113 : 119, v = base + ((i * 7 + j * 13 + i * j * 5) % 3 + 3) % 3 - 1;
+    const gap = k => ((k % 8) + 8) % 8 === 0 ? 0.12 : 0, x0 = i * s + gap(i), y0 = j * s + gap(j), x1 = (i + 1) * s - gap(i + 1), y1 = (j + 1) * s - gap(j + 1);
+    quad(floor, [x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0], [v, v + 2, v + 7]);
   }
   box(floor, -HALF, HALF, -HALF, HALF, -0.9, -0.6, [70, 72, 76]);
   for (const s of [-1, 1]) {
@@ -60,17 +64,23 @@ function View3D(canvas) {
     }
     for (const t of [-1, 1]) for (const c of [HALF / 3, HALF * 0.999]) box(floor, t * c - 0.5, t * c + 0.5, s * HALF, s * (HALF + 1.2), 0, 11.5, [150, 154, 160]);
   }
-  const pieces = [];
-  FIELD.forEach(([kind, color, z0, z1, xy], i) => {
+  function loft(out, rings, rgb, capped) {   // a part from its cross-sections
+    const p = (r, k) => [r[(k % 12) * 3], r[(k % 12) * 3 + 1], r[(k % 12) * 3 + 2]];
+    for (let i = 1; i < rings.length; i++) for (let k = 0; k < 12; k++) quad(out, p(rings[i - 1], k), p(rings[i - 1], k + 1), p(rings[i], k + 1), p(rings[i], k), rgb);
+    if (capped) for (const r of [rings[0], rings.at(-1)]) for (let k = 1; k < 11; k++) out.push([p(r, 0), p(r, k), p(r, k + 1), rgb]);
+  }
+  const pieces = [], solids = [];
+  FIELD.forEach(([kind, color, z0, z1, xy, rings], i) => {
     const t = [];
-    prism(t, xy, z0, z1, hex(color));
-    if (kind !== "piece") floor.push(...t);
+    if (rings && rings.length > 1) loft(t, rings, hex(color), kind === "goal" || PIN_COLORS.includes(color));   // cups are open
+    else prism(t, xy, z0, z1, hex(color));
+    if (kind !== "piece") solids.push(...t);
     else {
       const n = xy.length / 2;
       pieces.push({ i, z0, x: xy.filter((_, k) => !(k & 1)).reduce((a, b) => a + b) / n, y: xy.filter((_, k) => k & 1).reduce((a, b) => a + b) / n, m: mesh(t) });
     }
   });
-  const fieldMesh = mesh(floor);
+  const floorMesh = mesh(floor), solidMesh = mesh(solids);
 
   // the robot: drivetrain stays, the claw rides the lift, the four-bar links move more the nearer they are to the claw
   const robot = (typeof ROBOT_MESH === "undefined" ? [] : ROBOT_MESH).flatMap((g, group) => {
@@ -129,11 +139,16 @@ function View3D(canvas) {
       const VP = new Float32Array(16);
       for (let c = 0; c < 4; c++) for (let row = 0; row < 4; row++) for (let i = 0; i < 4; i++) VP[c * 4 + row] += P[i * 4 + row] * V[c * 4 + i];
       gl.uniformMatrix4fv(U.vp, false, VP);
-      put(fieldMesh);
+      const things = () => {
+        put(solidMesh);
+        for (const p of pieces) put(p.m, moved[p.i] || [0, 0, 0]);
+        for (const [i, x, y, z] of extra) put(pieces.find(p => p.i === i).m, [x, y, z]);
+        put(robotMesh, [pose.x, pose.y, 0], pose.h, lift);
+      };
+      put(floorMesh);
+      gl.uniform1f(U.shadow, 1); things(); gl.uniform1f(U.shadow, 0);
       put(line);
-      for (const p of pieces) put(p.m, moved[p.i] || [0, 0, 0]);
-      for (const [i, x, y, z] of extra) put(pieces.find(p => p.i === i).m, [x, y, z]);
-      put(robotMesh, [pose.x, pose.y, 0], pose.h, lift);
+      things();
     },
     sprite(size, half) {   // the robot seen straight down, for the 2D map: heading 0, `half` inches to each edge
       const c = document.createElement("canvas");
