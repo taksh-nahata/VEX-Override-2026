@@ -183,6 +183,8 @@ void start_ramp_task() {
   });
 }
 
+double raw_angle() { return rotation.get_position() / 100.0; }   // degrees, counts turns
+
 std::int32_t current_ma() {
   return motor.get_current_draw();
 }
