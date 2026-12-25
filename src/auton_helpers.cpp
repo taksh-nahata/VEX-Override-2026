@@ -92,6 +92,42 @@ void regrab(double x, double y) {
   claw::grab(600);
 }
 
+double along(double x, double y) {
+  double h = chassis.odom_theta_get() * M_PI / 180.0;
+  return (x - chassis.odom_x_get()) * std::sin(h) + (y - chassis.odom_y_get()) * std::cos(h);
+}
+
+void square_to(double deg, double x, double y) {
+  chassis.pid_turn_exit_condition_set(80_ms, 0.7_deg, 200_ms, 1.5_deg, 500_ms, 500_ms);
+  turn_to(deg, 100);
+  if (std::fabs(std::remainder(deg - chassis.odom_theta_get(), 360.0)) > 1.0) turn_to(deg, 100);
+  if (align::fix()) {
+    double h = deg * M_PI / 180.0;
+    double off = (chassis.odom_x_get() - x) * std::cos(h) - (chassis.odom_y_get() - y) * std::sin(h);   // + = right of the line
+    if (std::fabs(off) > 0.75 && std::fabs(off) < 4.0) {   // angled 8 in back, then square again
+      turn_to(deg + std::asin(off / 8.0) * 180.0 / M_PI, 80);
+      drive(-8, 60);
+      turn_to(deg, 80);
+    }
+  }
+  chassis.pid_turn_exit_condition_set(90_ms, 1.5_deg, 250_ms, 4_deg, 500_ms, 500_ms);   // back to default_constants()
+}
+
+void ease_in(double x, double y, int fast, int slow) {
+  if (along(x, y) > 10) {
+    chassis.pid_drive_set((along(x, y) - 10) * 1_in, fast);
+    chassis.pid_wait_quick_chain();
+  }
+  drive(along(x, y), slow);
+}
+
+void reload(double x, double y) {
+  drive(-4, 60);
+  claw::close();
+  drive(along(x, y) + 1, 35);
+  claw::grab(600);
+}
+
 // waits until the drive has really stopped (pid_wait can return while it is still creeping or wobbling), 80 ms of standing still, or max_ms
 void settle(int max_ms) {
   std::uint32_t t0 = pros::millis();

@@ -17,7 +17,10 @@ void sixth_auton();   // generated from run3.csv (recording 5798, claw and lift 
 void seventh_auton();   // generated from run6.csv (recording 25421, claw and lift on)
 void eighth_auton();   // generated from run15.csv (recording 'redo' of the same route, 12-21)
 void eleventh_auton();   // generated from run21.csv: two scores and a pickup, start (62.3, -10.3) (12-21)
-void planned_auton();   // src/planned.cpp, written by tools/planner.html
+void planned_auton();
+void planned_skills_auton();
+extern const align::Pose planned_skills_start;
+extern const toggles::Color planned_skills_color;   // src/planned.cpp, written by tools/planner.html
 extern const align::Pose planned_start;
 extern const toggles::Color planned_color;
 void skills_auton();     // 60 s skills routine from skills1.csv: 8 scores, 5 corner matchloads (12-21)

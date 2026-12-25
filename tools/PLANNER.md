@@ -14,6 +14,10 @@ Misses at a tournament: change the `_DEEP` / `_RIGHT` numbers at the top of `pla
 - **Speed:** 85-120 by leg length; the last 8 in into a goal (70) or pin (35) stays slow.
 - **Motion:** turns under 20 deg are steered out while driving; back-outs flow into the next move unless a wall check needs a stop.
 - **Lift:** worked out from the field CAD (pins and cups 6.5 in, nesting 3.15 in, neutral goals start with a pin) and the lift presets (pick up a cup + pin at 1.65, a pin off a cup at 3.6). Carry = top of the stack + 1.65 + **carry clearance** (1 in); place = 0.75 in above where it nests, never under 4.2. On the left route that is carry 5.9 / 9.3 / 15.9 and place 4.2 / 5.9 / 12.5 (`tenth_auton`: 9.5 / 14.2 / 23.9 and 4.2 / 5.4 / 15). Carry is much lower, so watch the first run.
+- **Skills:** the Match / Skills switch keeps two separate plans. Skills has a 60 s budget and saves to `src/planned_skills.cpp` ("Planned skills" on the Brain).
+- **Matchload:** click a loader. It drives to a point in front, squares to the wall (within 1 deg), checks its line on the wall sensors and shuffles back onto it if off, drives straight in, backs out 2 in, waits 0.3 s, backs out. Depths and goal heights are the ones from `skills_auton`.
+- **Toggle:** click a wall toggle. It squares up, backs into the wall and flips.
+- **Back-outs:** can angle toward the next target, so there is no turn in place after them.
 - **Grab:** a pickup move ends as soon as the claw current or speed shows it has the piece. A high load (carry over 12 in) drives no faster than 95.
 
 The time shown is an estimate, not measured.
@@ -59,3 +63,9 @@ The robot has odometry, an IMU, three wall sensors and a down-facing lift sensor
 1. Practice field: run each route 5 times. Change a number only when the miss repeats.
 2. One change at a time. Commit what worked.
 3. Keep the last good auton in the list. Add new ones, don't overwrite.
+
+## The screen
+
+- **Map / 3D:** 3D shows the field from its CAD and your robot driving the route (drag to look, scroll to zoom, Follow robot). Add steps on the map.
+- **Bottom bar:** one block per step, sized by its time; drag it to move through the run, Space plays.
+- **Files:** `field_data.js` (field), `robot_mesh.js` (robot model, optional), `view3d.js` (3D). Keep them next to `planner.html`.

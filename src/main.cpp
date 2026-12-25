@@ -27,6 +27,7 @@ AutonOption auton_options[] = {
     {"Right 3pin blue", eleventh_auton, toggles::BLUE, {62.4, -10.4, 270.0}},
     {"Driver skills", driver_skills_noop, toggles::RED},   // pick this one for driver skills: opcontrol starts by toggling to red and raising the lift to preset B + 0.5 in
     {"Planned", planned_auton, planned_color, planned_start},   // whatever tools/planner.html last saved
+    {"Planned skills", planned_skills_auton, planned_skills_color, planned_skills_start},
     {"Skills 1", skills_auton, toggles::RED, {62.4, 8.4, 270.0}},   // 60 s skills: 3 scores like the left auton, then matchloads from the corner
 };
 constexpr int AUTON_COUNT = sizeof(auton_options) / sizeof(auton_options[0]);
