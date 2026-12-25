@@ -25,11 +25,11 @@ constexpr bool ODOM_V_FLIP = true;
 // false: the drivetrain ignores both odom pods (for finding out whether a pod is what is making it act strange)
 constexpr bool ODOM_PODS_ON = true;
 
-// forward/back tracking wheel, same wheel as the sideways one, 0.431 in LEFT of the robot's center (measured by the spin test)
+// forward/back tracking wheel, same wheel as the sideways one, 0.02 in LEFT of the robot's center (spin test 2026-12-25, after the pod was moved)
 constexpr int DIR_ODOM_VERTICAL = -1;  // it read negative going forward with +1 (both calibrations ran the +1 build), so flipped
 constexpr int PORT_ODOM_VERTICAL = 17 * DIR_ODOM_VERTICAL;
 constexpr double ODOM_VERTICAL_WHEEL_DIAMETER = 2.0;  // inches, exactly (the readings were within about 1% of real distance)
-constexpr double ODOM_VERTICAL_OFFSET = 0.431;  // inches from center
+constexpr double ODOM_VERTICAL_OFFSET = 0.02;   // inches from center
 
 // sideways tracking wheel
 constexpr int DIR_ODOM_HORIZONTAL = -1;  // pushing the robot right increases it (checked)
