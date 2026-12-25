@@ -502,7 +502,11 @@ def solve_pose(sensors, r, prior, circles=(), gate=None, max_use=None):
 START_SEARCH_IN, START_SEARCH_DEG, GRID_IN, GRID_DEG, CAP_IN = 10, 0, 0.5, 2, 3   # same as align.cpp solve_start_wide
 
 
+START_SIDE_SENSORS = False   # same as align.cpp: the start is solved from the back sensor only (the side ones see cup edges)
+
+
 def solve_start_wide(sensors, r, prior):
+    r = [v if START_SIDE_SENSORS or s[2] == 180.0 else -1 for s, v in zip(sensors, r)]
     """The start of a robot put down by hand: every pose on a grid around the expected one is scored by how well the walls and the pins/cups on them explain the readings
     (a reading that matches nothing costs a fixed amount), the best is refined. Same as align.cpp. Returns ((x, y, heading), rms) or None."""
     best, best_c = tuple(prior), 1e18
@@ -1537,6 +1541,8 @@ def compare(T, P):
 
 def selftest():
     import random
+    global START_SIDE_SENSORS
+    START_SIDE_SENSORS = True   # the made-up sensor layouts below test the solver with side sensors; the real default is checked at the marks test
     sys.argv.append("--no-landmarks")   # landmarks warp the recording in place; the tests below compare conversions of the same recording
     random.seed(1)
     rows, t = [], 0
@@ -1703,7 +1709,9 @@ def selftest():
         mrows.append([i * 50, 0, (i - 40) * 0.5 if moving else 0, 0, 2, (8 if 20 <= i < 30 else 0), *d])
     mrec = Rec(mrows)
     mrec.sensors = sens
+    START_SIDE_SENSORS = False
     mp, mnote = true_start(mrec, (61.95, 8.25, 270.0))
+    assert mp and abs(mp[1] - 8.25) < 0.05, (mp, mnote)   # back sensor only: the sideways start is the one you gave
     assert mp and abs(mp[0] - truth[0]) < 0.3, (mp, mnote)
     assert fixable(mrec, truth, (0, 0, 0)) and not fixable(mrec, (0.0, 0.0, 0.0), (0, 0, 0)), "fix only where a wall is in range"
     late = Rec([[r[0], r[1], r[2], r[3], r[4], r[5] | (8 if 40 <= i < 50 else 0), *r[6:]] if True else r for i, r in enumerate(mrows)])

@@ -183,7 +183,12 @@ static bool solve_start(const double* r, Pose prior, Pose& out, double& rms) {
 // well the walls AND the pins/cups on them explain the readings (a reading that matches nothing costs a fixed amount, so one bad sensor can't win), then refine the
 // best with solve(). a start 4 in off is no longer "too far" for the landmark pass the way it was when the landmarks could only nudge the wall solve by 4 in.
 constexpr double START_SEARCH_IN = 10, START_SEARCH_DEG = 0, GRID_IN = 0.5, GRID_DEG = 2, CAP_IN = 3;
-static bool solve_start_wide(const double* r, Pose prior, Pose& out, double& rms) {
+// false: the start is corrected with the BACK sensor only. At the start the side sensors look along the wall at the edges of the cups and pins, so their
+// readings jump with how a cup is turned (real runs: 520 vs 615 mm from the same spot) and shifted the start 0 to 2 in sideways. Sideways = how you place it.
+constexpr bool START_SIDE_SENSORS = false;
+static bool solve_start_wide(const double* raw, Pose prior, Pose& out, double& rms) {
+  double r[ALIGN_N];
+  for (int i = 0; i < ALIGN_N; i++) r[i] = START_SIDE_SENSORS || ALIGN_SENSORS[i].deg == 180.0 ? raw[i] : -1;
   Pose best = prior;
   double best_c = 1e18;
   int inl = 0;

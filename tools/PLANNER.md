@@ -41,7 +41,7 @@ The robot has odometry, an IMU, three wall sensors and a down-facing lift sensor
 |---|---|---|---|
 | Field element off by ±1 in | Not sensable | Pickups drive 6 in past the pin on a straight 8 in final leg, so error along the line doesn't matter | Sideways error. Measure the element and set `_RIGHT` |
 | Practice field differs from the CAD | 12-21: points snapped to CAD were 3-8 in off on the practice field (note on `eleventh_auton`). Cause never pinned down | `_DEEP` / `_RIGHT` per target | **Biggest risk.** Test on a field before trusting a new route |
-| Robot placed wrong at start | Hand placement varies by inches between runs | `align::start()` shifts odom using the wall sensors | No correction if the sensors see nothing or the error is too big. Use the same placement jig every time |
+| Robot placed wrong at start | Hand placement varies by inches between runs | `align::start()` shifts odom using the back sensor (distance from the wall only) | Sideways is not corrected: the side sensors see cup edges there. Use the same placement jig every time |
 | Heading drift | 1° = 1 in over 57 in. Tuned turns end within ~0.7° | IMU; straight final legs | A hard hit shifts heading for the rest of the run |
 | Distance drift | Tracking wheels read within ~1% (0.6 in over 60 in) | Unpowered pods, so wheel slip and drive backlash don't count; `align::fix()` at scores | Pod bouncing off the tile when hit or tipping |
 | Stopping short | 0.3-0.7 in with tight exits; 2.4-3.2 in with loose ones | `tight_stops`, `fast_stops`, score/pickup "deeper" values | Raise `_DEEP` if it still happens |
