@@ -208,14 +208,14 @@ const TURN = 20;   // deg: a drive that starts further off than this turns in pl
 // EZ-Template's boomerang, close enough to draw, time and collision-check it: chase a point behind the target along the final heading (default_constants numbers)
 function boom(from, h, end, H) {
   const pts = [{ x: from.x, y: from.y, h }];
-  let p = from, head = h, len = 0, spun = 0;
+  let p = from, head = h, len = 0, spun = 0, bent = 0;
   for (let n = 0; n < 160 && dist(p, end) > 1.2; n++) {
     const d = dist(p, end), aim = d > 7 ? move(end, H, -Math.min(0.625 * d, 16)) : move(end, H, 3);
     const err = wrap(bearing(p, aim) - head), turn = Math.max(-9, Math.min(9, err * 0.6)), go = Math.max(0, Math.cos(err * R)) ** 3;
-    head += turn; p = move(p, head, go); len += go; spun += Math.abs(turn) * (1 - go);
+    head += turn; bent += Math.abs(turn); p = move(p, head, go); len += go; spun += Math.abs(turn) * (1 - go);
     pts.push({ x: p.x, y: p.y, h: head });
   }
-  return dist(p, end) < 1.6 && Math.abs(wrap(head - H)) < 8 ? { pts, len, spun } : null;
+  return dist(p, end) < 1.6 && Math.abs(wrap(head - H)) < 8 && bent - Math.abs(wrap(head - h)) < 20 ? { pts, len, spun } : null;   // no S-shapes: it only bends one way
 }
 const CURVE_IPS = 65 * 90 / 127;
 
@@ -353,7 +353,7 @@ function build(plan, width = 12) {
     for (let r of detour ? beam.slice(0, 3) : beam) {
       if (r.vias.length && r.vias[0].rev) r = flush(r);   // can't back into a score or a pickup
       const from = r.vias.length ? r.vias[r.vias.length - 1] : r.pos, base = bearing(from, t);
-      for (const H of s.heading != null ? [s.heading] : (detour ? [0,45,-45,90,-90] : [0,15,-15,30,-30,45,-45,60,-60,75,-75,90,-90,120,-120]).map(o => base + o))
+      for (const H of s.heading != null ? [s.heading] : (detour ? [0,45,-45,90,-90] : [0,15,-15,30,-30,45,-45,60,-60,75,-75,90,-90,120,-120]).map(o => base + o).concat(s.type === "score" ? [0,90,180,270].filter(q => Math.abs(wrap(q - base)) <= 120) : []))
       for (const via of detour ? around(from, move(t, H, -reach - 8)) : [[]]) {
         const end = move(t, H, -reach), straight = Math.abs(wrap(bearing(from, end) - H)) < 8, slow = SLOW_IN[s.type], lead = move(end, H, -slow);
         const pts = [...r.vias, ...via].map(v => ({ x: v.x, y: v.y, speed: v.speed }));
@@ -366,6 +366,8 @@ function build(plan, width = 12) {
           if (b) ways.push({ ...ways[0], endH: H, pts: [{ ...lead, speed: s.speed ?? 100, approach: true }, { x: end.x, y: end.y, speed: END_SPEED[s.type], end: true }],
             arc: [...b.pts, ...[0.25, 0.5, 0.75, 1].map(k => ({ ...move(lead, H, k * straightIn), h: H }))], len: b.len + straightIn, spun: b.spun });
         }
+        const k = !r.vias.length && !via.length && corner(r.pos, r.head, end, H);
+        if (k) ways.push({ ...ways[0], pts: [{ ...k, speed: s.speed ?? autoSpeed(dist(r.pos, k)), approach: true }, { x: end.x, y: end.y, speed: END_SPEED[s.type], end: true }], endH: H });
         for (const m of ways) {
         if (s.type === "score") {
           const top = r.tops[key] ?? goal[2];   // how high what is already there reaches
@@ -378,7 +380,8 @@ function build(plan, width = 12) {
           if (r.held && m.carry > 12) for (const p of pts) p.speed = Math.min(p.speed, s.speed ?? 95);   // a high load: gentler
         } else m.lift = s.lift ?? TAKE[s.take ?? defaultTake(s)][1];
         const c = add({ ...r, vias: [] }, m);
-        c.cost += m.arc ? CURVE_COST : Math.max(0, bend - 10) / 60;   // a bend at the lead point is a small curve too, and a sharp one overshoots
+        const n2 = m.pts.length, kink = n2 > 1 ? Math.abs(wrap(H - bearing(n2 > 2 ? m.pts[n2 - 3] : r.pos, m.pts[n2 - 2]))) : 0;
+        c.cost += m.arc ? CURVE_COST : n2 === 2 && kink > 45 ? 0.25 + kink / 360 : Math.max(0, kink - 10) / 60;
         tries.push(c);
         }
       }
@@ -396,6 +399,14 @@ function build(plan, width = 12) {
     }), i, false);
   });
   return best(beam.map(flush))[0].moves;
+
+  // where the line the robot is already on crosses the straight run into the target: drive to there, turn once, drive in. no sideways jog first
+  function corner(pos, head, end, H) {
+    const u = unit(head), v = unit(H), dx = end.x - pos.x, dy = end.y - pos.y, det = u.x * v.y - u.y * v.x;
+    if (Math.abs(det) < 0.75) return null;   // under ~50 degrees apart: not a corner
+    const a = (dx * v.y - dy * v.x) / det, run = (u.x * dy - u.y * dx) / det;   // ahead to the corner, then straight in
+    return a > 4 && run >= 6 && run <= 30 ? { x: pos.x + u.x * a, y: pos.y + u.y * a } : null;
+  }
 
   function around(a, b) {   // ways round an obstacle: the same move bent sideways
     return [9, -9, 16, -16, 22, -22].flatMap(d => {
