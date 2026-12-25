@@ -189,18 +189,43 @@ function sensorRays(p, h, taken = []) {
 
 // ===== plan -> moves =====
 // lift heights, worked out from the field CAD and the lift presets. pins and cups are 6.5 tall and nest 3.15 into a goal or each other; a neutral goal starts with a pin on it.
-// the preset that picks a cup + pin off the floor is 1.65, so the lowest thing on the claw hangs 1.65 under the lift height.
+// floor pickups use 2, as tenth_auton does.
 const NEST = 3.15, HANG = 1.65, PIECE = { cuppin: 9.8, pin: 6.5, cup: 6.5, load: 9.8 };
-const TAKE = { cuppin: ["Cup + pin", 1.65], pin: ["Pin off a cup", 3.6], cup: ["Cup", 1.65] };   // lift height it is picked up at
+const TAKE = { cuppin: ["Cup + pin", 2], pin: ["Pin off a cup", 3.6], cup: ["Cup", 2] };   // lift height it is picked up at
 const CUP_SPOTS = [[-B,A],[-A,A],[A,-A],[B,-A]];   // the four "4 stack" spots are a cup with loose pins
 const defaultTake = s => CUP_SPOTS.some(([x, y]) => x === s.x && y === s.y) ? "cup" : "cuppin";
 const tenth = v => Math.round(v * 10) / 10;
+// lift heights are the tuned ones from tenth_auton, by how many pieces are already on an alliance goal. neutral and center goals are higher by their riser
+const PLACE = [4.2, 5.4, 15], CARRY = [9.5, 14.2, 23.9];
 const autoSpeed = d => Math.round(Math.min(120, Math.max(85, 70 + 1.5 * d)));   // long legs go faster; the last 8 in into a target stay slow
 
 const TURN = 20;   // deg: a drive that starts further off than this turns in place first, less is steered out on the way (path_to_auton.py TURN_FIX)
 
+// EZ-Template's boomerang, close enough to draw, time and collision-check it: chase a point behind the target along the final heading (default_constants numbers)
+function boom(from, h, end, H) {
+  const pts = [{ x: from.x, y: from.y, h }];
+  let p = from, head = h, len = 0, spun = 0;
+  for (let n = 0; n < 160 && dist(p, end) > 1.2; n++) {
+    const d = dist(p, end), aim = d > 7 ? move(end, H, -Math.min(0.625 * d, 16)) : move(end, H, 3);
+    const err = wrap(bearing(p, aim) - head), turn = Math.max(-9, Math.min(9, err * 0.6)), go = Math.max(0, Math.cos(err * R)) ** 3;
+    head += turn; p = move(p, head, go); len += go; spun += Math.abs(turn) * (1 - go);
+    pts.push({ x: p.x, y: p.y, h: head });
+  }
+  return dist(p, end) < 1.6 && Math.abs(wrap(head - H)) < 8 ? { pts, len, spun } : null;
+}
+const CURVE_IPS = 65 * 90 / 127;
+
 function moveIssues(plan, m, taken, stacked) {
   const out = new Set();
+  if (m.arc) {
+    let run = 0;
+    for (let k = 1; k < m.arc.length; k++) {
+      const q = m.arc[k]; run += dist(m.arc[k - 1], q);
+      if (m.first && run < 6 || k % 2 && k < m.arc.length - 1) continue;
+      hits(plan, q, q.h, m.t, dist(q, m.pts.at(-1)) < 10, taken, true, stacked).forEach(s => out.add(s));
+    }
+    return [...out];
+  }
   const turn = wrap(bearing(m.from, m.pts[0]) + (m.rev ? 180 : 0) - m.fromH);
   if (m.kind !== "back" && Math.abs(turn) > TURN)   // the turn in place before it
     for (let k = 0; k <= 8; k++) hits(plan, m.from, m.fromH + turn * k / 8, null, false, taken, false, stacked).forEach(s => out.add(s + " while turning"));
@@ -231,6 +256,7 @@ function moveIssues(plan, m, taken, stacked) {
 // rough seconds for one move: 450 rpm on 2.75 in wheels = 65 in/s at speed 127, about 100 in/s^2 (one speed-up and slow-down per move), plus turn, settle, claw
 function moveTime(m) {
   const ACC = 100;
+  if (m.arc) return m.len / CURVE_IPS + CURVE_IPS / ACC + m.spun / 360 + 0.15 + (m.kind === "score" ? 0.6 : 0.45) + (m.rays.length ? 0.1 : 0);
   let a = m.from, cruise = 0, len = 0, top = 0;
   for (const b of m.pts) { const d = dist(a, b), v = 65 * b.speed / 127; cruise += d / v; len += d; top = Math.max(top, v); a = b; }
   const turn = Math.abs(wrap(bearing(m.from, m.pts[0]) + (m.rev ? 180 : 0) - m.fromH));
@@ -275,8 +301,10 @@ function build(plan, width = 12) {
   let beam = [{ pos: { x: st.x, y: st.y }, head: st.h, cost: 0, moves: [], taken: [], stacked: [], vias: [], tops: {}, loads: {}, held: plan.preload ? plan.preloadKind || "pin" : null }];
   // turning in place next to the start wall would hit it: drive out first
   const s0 = plan.steps[0];
-  if (s0 && nearWall(st, st.h, 4) && Math.abs(wrap(bearing(st, s0) - st.h)) > TURN)
-    beam = [judge(add(beam[0], { kind: "out", pts: [{ ...move(st, st.h, 8), speed: 110 }], rev: false, endH: st.h, i: 0 }))];
+  if (s0 && nearWall(st, st.h, 4) && Math.abs(wrap(bearing(st, s0) - st.h)) > TURN) {
+    const clear = plan.curves === false ? 8 : 4;   // straight off the wall first: turning sooner swings a back corner into it
+    beam = [judge(add(beam[0], { kind: "out", pts: [{ ...move(st, st.h, clear), speed: 110 }], rev: false, endH: st.h, i: 0 }))];
+  }
 
   plan.steps.forEach((s, i) => {
     if (s.type === "drive") {
@@ -300,7 +328,7 @@ function build(plan, width = 12) {
           const from = r.vias.length ? r.vias[r.vias.length - 1] : r.pos, key = s.x + "," + s.y, n = r.loads[key] || 0;
           const end = spot(load ? Math.abs(s.x) - plan.robot.reach + LOADER_DEEP[Math.min(n, 2)] : HALF - 8.05 + 3);   // 3 in past flush: the wall stops it
           const out = [];
-          for (const d of [52, 48]) for (const rev of [false, true]) for (const via of detour ? around(from, spot(d)) : [[]]) {
+          for (const d of load ? [52, 48] : [58, 52, 48]) for (const rev of [false, true]) for (const via of detour ? around(from, spot(d)) : [[]]) {
             const lane = spot(d), pts = [...r.vias, ...via].map(v => ({ x: v.x, y: v.y, speed: v.speed }));
             pts.push({ ...lane, speed: s.speed ?? autoSpeed(dist(from, lane)), approach: true });
             const m = { kind: "wall", sub: s.type, pts, rev, H, endH: H, end: { ...end, end: true }, lift: s.lift ?? 2.1, s, i, t: { x: s.x, y: s.y } };
@@ -328,18 +356,27 @@ function build(plan, width = 12) {
         if (!straight || dist(from, end) > 12) pts.push({ ...lead, speed: s.speed ?? autoSpeed(dist(from, lead)), approach: true });
         pts.push({ x: end.x, y: end.y, speed: s.type === "score" ? 70 : 35, end: true });
         const bend = pts.length > 1 ? Math.abs(wrap(H - bearing(pts.length > 2 ? pts[pts.length - 3] : r.pos, pts[pts.length - 2]))) : 0;
-        const m = { kind: s.type, pts, rev: false, H, endH: straight ? bearing(pts.length > 1 ? pts[pts.length - 2] : r.pos, end) : H, s, i, t };
+        const ways = [{ kind: s.type, pts, rev: false, H, endH: straight ? bearing(pts.length > 1 ? pts[pts.length - 2] : r.pos, end) : H, s, i, t }];
+        if (plan.curves !== false && !detour && !r.vias.length && !via.length) for (const straightIn of [8, 4]) {   // one curve instead of turn, drive, turn
+          const lead = move(end, H, -straightIn), b = dist(r.pos, lead) > 6 && boom(r.pos, r.head, lead, H);
+          if (b) ways.push({ ...ways[0], endH: H, pts: [{ ...lead, speed: s.speed ?? 100, approach: true }, { x: end.x, y: end.y, speed: s.type === "score" ? 70 : 35, end: true }],
+            arc: [...b.pts, ...[0.25, 0.5, 0.75, 1].map(k => ({ ...move(lead, H, k * straightIn), h: H }))], len: b.len + straightIn, spun: b.spun });
+        }
+        for (const m of ways) {
         if (s.type === "score") {
           const top = r.tops[key] ?? goal[2];   // how high what is already there reaches
-          const n = r.stacked.filter(k => k === key).length, loaded = r.held === "load" && n < 3;
-          m.lift = s.lift ?? (loaded ? LOAD_PLACE[n] : tenth(Math.max(4.2, top - NEST + HANG + 0.75)));
-          m.carry = s.carry ?? (loaded ? LOAD_CARRY[n] : tenth(Math.max(m.lift, top + HANG + plan.robot.clear)));
+          const riser = goal[2] > 3.25 ? goal[2] - PIECE.pin + NEST - 3.25 : 0;
+          const n = r.stacked.filter(k => k === key).length, on = n + (riser ? 1 : 0), more = Math.max(0, on - 2) * 6.65;   // neutral goals start with a pin
+          const loaded = r.held === "load" && n < 3, k = Math.min(on, 2);
+          m.lift = s.lift ?? tenth((loaded ? LOAD_PLACE[n] : PLACE[k] + more) + riser);
+          m.carry = s.carry ?? tenth((loaded ? LOAD_CARRY[n] : CARRY[k] + more) + riser);
           m.top = top;
           if (r.held && m.carry > 12) for (const p of pts) p.speed = Math.min(p.speed, s.speed ?? 95);   // a high load: gentler
         } else m.lift = s.lift ?? TAKE[s.take ?? defaultTake(s)][1];
         const c = add({ ...r, vias: [] }, m);
-        c.cost += Math.max(0, bend - 30) / 90;   // a sharp bend at the lead point overshoots
+        if (!m.arc) c.cost += Math.max(0, bend - 30) / 90;   // a sharp bend at the lead point overshoots
         tries.push(c);
+        }
       }
     }
     tries.sort((a, b) => rank(a) - rank(b));
@@ -357,16 +394,18 @@ function build(plan, width = 12) {
   return best(beam.map(flush))[0].moves;
 
   function around(a, b) {   // ways round an obstacle: the same move bent sideways
-    return [9, -9, 16, -16].flatMap(d => {
+    return [9, -9, 16, -16, 22, -22].flatMap(d => {
       const n = unit(bearing(a, b) + 90), p = k => ({ x: a.x + (b.x - a.x) * k + n.x * d, y: a.y + (b.y - a.y) * k + n.y * d, speed: 100 });
       return [[p(0.5)], [p(0.25), p(0.75)]];
     });
   }
 
+  function curvable(next, load) { return !load && plan.curves !== false && !!next && (next.type === "score" || next.type === "pickup"); }   // a loader lane is too close to the wall to swing around in
+
   function withBacks(list, i, load) {
     const next = plan.steps[i + 1];
     // at least 4 in back: the goal has to be out of the aligner before any turn
-    return best(list.flatMap(r => (plan.steps[i].back != null ? [{ d: Math.max(4, plan.steps[i].back) }] : backOuts(r, next, load)).map(({ d, a, L }) => {
+    return best(list.flatMap(r => (plan.steps[i].back != null ? [{ d: Math.max(4, plan.steps[i].back) }] : [...(curvable(next, load) ? [{ d: 4 }, { d: 7 }] : []), ...backOuts(r, next, load)]).map(({ d, a, L }) => {
       let c = { ...r };
       if (d > 0) {
         const p = move(r.pos, r.head, -d), pts = [{ ...p, speed: 110 }], endH = r.head + (a || 0);
@@ -376,7 +415,7 @@ function build(plan, width = 12) {
       c.look = 0;
       if (next) {   // the turn still owed, and whether there is room for it: otherwise the clean ways are dropped before the next step finds out
         const turn = wrap(bearing(c.pos, next) + (next.rev ? 180 : 0) - c.head);
-        if (Math.abs(turn) > TURN) c.look = 0.25 + Math.abs(turn) / 360 + ([0,1,2,3,4,5,6,7,8].some(k => hits(plan, c.pos, c.head + turn * k / 8, null, false, c.taken, false, c.stacked).length) ? 500 : 0);
+        if (Math.abs(turn) > TURN) c.look = 0.25 + Math.abs(turn) / 360 + ([0,1,2,3,4,5,6,7,8].some(k => hits(plan, c.pos, c.head + turn * k / 8, null, false, c.taken, false, c.stacked).length) && !curvable(next, load) ? 500 : 0);
       }
       return c;
     })));
@@ -426,7 +465,7 @@ function emit(plan, moves) {
       names = names.slice(1);
     }
     const dir = m.rev ? "ez::rev" : "ez::fwd", first = names[0], last = names[names.length - 1];
-    if (m.kind !== "back" && Math.abs(wrap(bearing(m.from, m.pts[0]) + (m.rev ? 180 : 0) - m.fromH)) > TURN)
+    if (!m.arc && m.kind !== "back" && Math.abs(wrap(bearing(m.from, m.pts[0]) + (m.rev ? 180 : 0) - m.fromH)) > TURN)
       body.push(`chassis.pid_turn_set({${first.x} * 1_in, ${first.y} * 1_in}, ${dir}, TURN_SPEED);`, "chassis.pid_wait_quick_chain();");
     if (m.kind === "score") {
       const low = toOdom(st, move(last.p, m.endH, -4));
@@ -435,7 +474,16 @@ function emit(plan, moves) {
     if (m.kind === "pickup") body.push(`lift::go_async(${m.lift});`, "claw::close();", "claw::close_now();   // cuts short an open still running from the last score");
     const pt = q => `{{${q.x} * 1_in, ${q.y} * 1_in}, ${dir}, ${q.speed}}`;
     const flow = (m.kind === "back" || m.kind === "out") && !m.rays.length && m !== moves[moves.length - 1];   // nothing needs it stopped here: flow into the next move
-    body.push(names.length === 1 ? `chassis.pid_odom_set(${pt(first)}, true);` : `chassis.pid_odom_set({${names.map(pt).join(",\n                        ")}}, true);`, m.kind === "pickup" ? `auton::drive_until_grab(${last.x}, ${last.y});   // stops the moment it has it` : flow ? "chassis.pid_wait_quick_chain();" : "chassis.pid_wait();");
+    if (m.arc) {   // boomerang to the lead point, already facing the target, then straight in
+      body.push(`chassis.pid_odom_set({{${first.x} * 1_in, ${first.y} * 1_in, ${f(wrap(m.H - st.h))} * 1_deg}, ez::fwd, ${first.speed}}, true);   // one curve`, "chassis.pid_wait_quick_chain();");
+      names = [last];
+    } else if (names.length === 2 && (m.kind === "score" || m.kind === "pickup") && Math.abs(wrap(bearing(m.pts[0], m.pts[1]) - bearing(m.from, m.pts[0]))) > 45) {
+      // pure pursuit would cut a sharp corner and arrive crooked: drive to it, turn, drive in
+      body.push(`chassis.pid_odom_set(${pt(first)}, true);`, "chassis.pid_wait_quick_chain();",
+                `chassis.pid_turn_set({${last.x} * 1_in, ${last.y} * 1_in}, ${dir}, TURN_SPEED);`, "chassis.pid_wait_quick_chain();");
+      names = [last];
+    }
+    body.push(names.length === 1 ? `chassis.pid_odom_set(${pt(names[0])}, true);` : `chassis.pid_odom_set({${names.map(pt).join(",\n                        ")}}, true);`, m.kind === "pickup" ? `auton::drive_until_grab(${last.x}, ${last.y});   // stops the moment it has it` : flow ? "chassis.pid_wait_quick_chain();" : "chassis.pid_wait();");
     if (m.kind === "score") {
       if (m.rays.length) body.push(`if (align::fix()) auton::seat(${last.x}, ${last.y});   // the walls correct the odom, then it moves to where it should be`);
       body.push(`lift::move_to(${m.lift}, 800, 0.4);`, "claw::open();", "pros::delay(SCORE_OPEN_MS);   // the piece lets go", `lift::go_async(${tenth(m.lift + 3.5)});   // the open claw lifts off it while backing out`);
@@ -459,7 +507,7 @@ function emit(plan, moves) {
     "[[maybe_unused]] constexpr int SCORE_OPEN_MS = 300;   // wait after opening on a goal",
     "[[maybe_unused]] constexpr int LOADER_SPEED = 55, LOADER_SPEED_END = 30, LOADER_PAUSE_MS = 300;",
     "[[maybe_unused]] constexpr double LOADER_BACK_IN = 2.0;", ...tune, "}  // namespace", "",
-    `void ${id0}_auton() {`, "  align::start();", "  auton::tight_stops(true);", "  auton::fast_stops();", ...(skills ? ["  chassis.pid_turn_chain_constant_set(3_deg);"] : []),
+    `void ${id0}_auton() {`, "  align::start();", ...(plan.track ?? skills ? ["  align::track(true);   // Kalman filter on the wall sensors and the IMU, the whole run"] : []), "  auton::tight_stops(true);", "  auton::fast_stops();", ...(skills ? ["  chassis.pid_turn_chain_constant_set(3_deg);"] : []),
     ...body.map(l => l ? "  " + l : ""), "}", ""].join("\n");
 }
 
@@ -513,7 +561,8 @@ if (typeof document !== "undefined") {
       const turnTo = heading => { const d = wrap(heading - h); if (Math.abs(d) > 3) go(a, h + d, 0.25 + Math.abs(d) / 360); };
       const straight = (to, speed, heading) => go(to, heading, dist(a, to) / (65 * speed / 127) + 0.1);
       const target = m.kind === "score" ? m.carry : m.kind === "pickup" ? m.lift : m.kind === "wall" && m.sub === "load" ? m.lift : lift;
-      for (const b of m.pts) {
+      if (m.arc) for (const b of m.arc.slice(1)) go(b, h + wrap(b.h - h), dist(a, b) / CURVE_IPS + Math.abs(wrap(b.h - h)) / 700);
+      for (const b of m.arc ? [] : m.pts) {
         if (m.curve && b === m.pts[1]) { go(b, m.endH, dist(a, b) / (65 * b.speed / 127)); continue; }
         const course = bearing(a, b) + (m.rev ? 180 : 0);
         if (m.kind !== "back") turnTo(course);
@@ -620,7 +669,7 @@ if (typeof document !== "undefined") {
       const on = sel < 0 || m.i === sel;
       for (const [color, width] of [["#000a", 4], [m.issues.length ? "#f2ba2b" : "#fff", 1.8]]) {
         g.strokeStyle = color; g.lineWidth = m.i === sel ? width + 1.5 : width; g.globalAlpha = on ? 1 : .3; g.setLineDash(m.rev ? [7, 6] : []);
-        g.beginPath(); g.moveTo(X(m.from.x), Y(m.from.y)); for (const p of m.pts) g.lineTo(X(p.x), Y(p.y)); if (m.end) g.lineTo(X(m.end.x), Y(m.end.y)); g.stroke();
+        g.beginPath(); g.moveTo(X(m.from.x), Y(m.from.y)); for (const p of m.arc ?? m.pts) g.lineTo(X(p.x), Y(p.y)); if (m.end) g.lineTo(X(m.end.x), Y(m.end.y)); g.stroke();
       }
       g.setLineDash([]); g.globalAlpha = 1;
     }
@@ -707,10 +756,12 @@ if (typeof document !== "undefined") {
     const num = (label, a, b) => add(label, `<input type="number" step="0.1" value="${plan[a][b]}">`, e => plan[a][b] = +e.value);
     num("Start x", "start", "x"); num("Start y", "start", "y"); num("Start heading", "start", "h");
     num("Claw reach", "robot", "reach"); num("Score deeper", "robot", "sdeep"); num("Pickup deeper", "robot", "pdeep");
-    num("Safety gap", "robot", "buf"); num("Carry clearance", "robot", "clear");
+    num("Safety gap", "robot", "buf");
     check("Preload", plan.preload, e => plan.preload = e.checked);
     select_("Preload is", [["pin", "Pin"], ["cuppin", "Cup + pin"]], plan.preloadKind || "pin", e => plan.preloadKind = e.value);
     check("Flip toggles at start", plan.toggle, e => plan.toggle = e.checked);
+    check("Curved moves", plan.curves !== false, e => plan.curves = e.checked);
+    check("Kalman wall tracking", plan.track ?? mode === "skills", e => plan.track = e.checked);
     buttons([
       [mode === "skills" ? "Load the skills route" : "Load the tenth_auton route", () => change(() => { plan = structuredClone(mode === "skills" ? SKILLS : PRESET); sel = -1; })],
       ["Open a // PLAN line", () => { const m = (prompt("Paste the // PLAN line from the .cpp file") || "").match(/\{.*\}/); if (m) change(() => { plan = JSON.parse(m[0]); sel = -1; }); }],
@@ -736,7 +787,7 @@ if (typeof document !== "undefined") {
   function path3() {
     if (!v3) return;
     const pts = [[plan.start.x, plan.start.y]];
-    for (const m of moves) { for (const p of m.pts) pts.push([p.x, p.y]); if (m.end) pts.push([m.end.x, m.end.y], [m.pts.at(-1).x, m.pts.at(-1).y]); }
+    for (const m of moves) { for (const p of m.arc ?? m.pts) pts.push([p.x, p.y]); if (m.end) pts.push([m.end.x, m.end.y], [m.pts.at(-1).x, m.pts.at(-1).y]); }
     v3.path(pts);
   }
   function render(full = true) {

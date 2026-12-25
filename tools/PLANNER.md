@@ -13,7 +13,7 @@ Misses at a tournament: change the `_DEEP` / `_RIGHT` numbers at the top of `pla
 - **Whole route:** tries many approach angles and back-out distances at every target together, and keeps the fastest route that hits nothing. A pinned approach, back out or speed is left alone.
 - **Speed:** 85-120 by leg length; the last 8 in into a goal (70) or pin (35) stays slow.
 - **Motion:** turns under 20 deg are steered out while driving; back-outs flow into the next move unless a wall check needs a stop.
-- **Lift:** worked out from the field CAD (pins and cups 6.5 in, nesting 3.15 in, neutral goals start with a pin) and the lift presets (pick up a cup + pin at 1.65, a pin off a cup at 3.6). Carry = top of the stack + 1.65 + **carry clearance** (1 in); place = 0.75 in above where it nests, never under 4.2. On the left route that is carry 5.9 / 9.3 / 15.9 and place 4.2 / 5.9 / 12.5 (`tenth_auton`: 9.5 / 14.2 / 23.9 and 4.2 / 5.4 / 15). Carry is much lower, so watch the first run.
+- **Lift:** the tuned `tenth_auton` heights, by how many pieces are already on the goal (carry 9.5 / 14.2 / 23.9, place 4.2 / 5.4 / 15); neutral and center goals are higher by their riser. Change them per step.
 - **Skills:** the Match / Skills switch keeps two separate plans. Skills has a 60 s budget and saves to `src/planned_skills.cpp` ("Planned skills" on the Brain).
 - **Matchload:** click a loader. It drives to a point in front, squares to the wall (within 1 deg), checks its line on the wall sensors and shuffles back onto it if off, drives straight in, backs out 2 in, waits 0.3 s, backs out. Depths and goal heights are the ones from `skills_auton`.
 - **Toggle:** click a wall toggle. It squares up, backs into the wall and flips.
@@ -70,6 +70,11 @@ The robot has odometry, an IMU, three wall sensors and a down-facing lift sensor
 - **Bottom bar:** one block per step, sized by its time; drag it to move through the run, Space plays.
 - **Files:** `field_data.js` (field), `robot_mesh.js` (robot model, optional), `view3d.js` (3D). Keep them next to `planner.html`.
 
+## Curves and tracking
+
+- **Curved moves** (checkbox): EZ boomerang to a point just short of the target, then straight in, instead of turn, drive, turn. The planner imitates boomerang to draw and collision-check it; the robot's real curve will differ a little, and it has not run on the robot.
+- **Kalman wall tracking** (checkbox, on for skills): `align::track` corrects x and y from the wall sensors for the whole auton. The IMU owns the heading. In simulation it cuts the typical error by 20 to 30 percent.
+
 ## The aligner
 
-From the field CAD, about 1 in off the floor: an alliance goal's body is about 2.15 in radius, but a neutral or center goal's base is 3.22. The current plate (8 in wide, 3.22 in radius notch, front flush with the drive rails) therefore fits a neutral goal exactly and leaves an alliance goal about 1 in loose, so the route still corrects sideways errors with the wall sensors. It backs out at least 4 in straight before turning.
+Every goal has the same 3.22 in radius footprint at the floor. From the field CAD, alliance goals narrow above 0.5 in (2.82 radius at 1 in), neutral and center goals stay wide to about 3 in. A plate about 0.2 in off the floor sees them all the same size.

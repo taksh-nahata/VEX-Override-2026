@@ -18,6 +18,7 @@ bool installed();                  // at least one sensor
 int raw_mm(int i);                 // one sensor's reading in mm, -1 = sees nothing / not installed (for the recorder)
 bool field_start(Pose& out);        // where the robot starts on the field: the selected auton's start, or the default one (never reads the sensors). always true
 bool fix();                        // at a stop near a wall: moves the odom toward what the sensors say by a Kalman gain (see align.cpp). false = no usable reading
+void track(bool on);               // Kalman filter on x, y from the odom and the wall sensors, the whole auton (off again at the next start())
 void start();                      // first line of a generated auton: shifts the odom by the start error, or sets it to 0, 0, 0 when it can't tell
 void line(char* buf, std::size_t n);   // the live alignment text for the Brain screen
 bool solve(const double* r_in, Pose prior, Pose& out, double& rms, bool landmarks = false);   // where the readings say the robot is (r_in: inches, <0 = none)

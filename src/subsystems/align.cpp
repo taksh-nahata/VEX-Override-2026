@@ -49,11 +49,14 @@ Pose expected = {NAN, NAN, NAN};
 static pros::Distance* sensors[ALIGN_N];
 
 static void snap_task();
+static void track_task();
+static volatile bool track_on = false;
 
 void initialize() {
   for (int i = 0; i < ALIGN_N; i++)
     if (ALIGN_SENSORS[i].port > 0) sensors[i] = new pros::Distance(ALIGN_SENSORS[i].port);
   static pros::Task snap(snap_task);
+  static pros::Task tracker(track_task);
 }
 
 bool installed() {
@@ -355,6 +358,7 @@ bool fix() {
 
 // first line of a generated auton: sets the odom, then starts logging the run (the replay log, see recorder.cpp)
 void start() {
+  track_on = false;
   set_start_pose();
   origin_ok = std::isfinite(expected.x) && std::isfinite(expected.y) && std::isfinite(expected.h);
   if (origin_ok) snap_origin = expected;
@@ -362,6 +366,75 @@ void start() {
   fix_y = chassis.odom_y_get();
   if (std::isfinite(expected.x) && std::isfinite(expected.y) && std::isfinite(expected.h)) snap_begin(expected);
   recorder::replay_begin();
+}
+
+// KALMAN TRACKING: field x, y from the odom plus the wall sensors, all the time (the IMU owns the heading). The odom moves the estimate and its
+// uncertainty grows with the distance driven; every couple of inches each sensor that looks roughly square at bare wall is one measurement,
+// weighted by its distance and thrown out if it is far off what the estimate predicts (a goal, a pin or a robot in the way).
+constexpr double TRK_VAR_PER_IN = 0.003;  // in^2 of doubt per inch driven (0.5 in after 100 in). bigger = trusts the sensors more
+constexpr double TRK_MAX_IN = 40;         // farther readings are too coarse to help
+constexpr double TRK_STEP_IN = 2;         // drive this far between measurements: a sensor's error repeats when it looks at the same spot
+constexpr double TRK_MAX_IPS = 40, TRK_GATE = 9;   // no updates faster than this (the sensors lag); gate = 3 standard deviations, squared
+
+void track(bool on) { track_on = on; }
+
+static void track_task() {
+  bool running = false;
+  double px = 0, py = 0, pt = 0, lx = 0, ly = 0, P00 = 0, P01 = 0, P11 = 0, sumx = 0, sumy = 0;
+  std::uint32_t logged = 0;
+  while (true) {
+    pros::delay(50);
+    if (!track_on || !origin_ok || !installed()) {
+      running = false;
+      continue;
+    }
+    double x = chassis.odom_x_get(), y = chassis.odom_y_get(), t = chassis.odom_theta_get();
+    if (!running) {
+      running = true;
+      px = lx = x, py = ly = y, pt = t;
+      P00 = P11 = 0.25, P01 = 0, sumx = sumy = 0;
+      continue;
+    }
+    double moved = std::hypot(x - px, y - py), turned = std::fabs(t - pt);
+    double mx = (x + px) / 2, my = (y + py) / 2, mt = (t + pt) / 2;   // a reading is about 25 ms old
+    px = x, py = y, pt = t;
+    P00 += TRK_VAR_PER_IN * moved;
+    P11 += TRK_VAR_PER_IN * moved;
+    if (moved > TRK_MAX_IPS * 0.05 || turned > 4 || std::hypot(x - lx, y - ly) < TRK_STEP_IN) continue;
+    lx = x, ly = y;
+    double h0 = snap_origin.h * PI / 180, c0 = std::cos(h0), s0 = std::sin(h0);
+    Pose f = {snap_origin.x + mx * c0 + my * s0, snap_origin.y - mx * s0 + my * c0, snap_origin.h + mt};
+    double dfx = 0, dfy = 0;
+    for (int i = 0; i < ALIGN_N; i++) {
+      int mm = raw_mm(i);
+      double z = mm / 25.4, dir = f.h + ALIGN_SENSORS[i].deg;
+      if (mm < 0 || z > TRK_MAX_IN || std::fabs(std::remainder(dir, 90.0)) > SNAP_MAX_OFF_DEG) continue;
+      const AlignSensor& s = ALIGN_SENSORS[i];
+      double h = f.h * PI / 180, sx = f.x + s.x * std::cos(h) + s.y * std::sin(h), sy = f.y - s.x * std::sin(h) + s.y * std::cos(h);
+      double wall = predict(i, f);
+      // anything standing on that wall in the way, at either height the lens could be at (ALIGN_SENSORS z vs the CAD): skip
+      if (cast(sx, sy, dir, true, s.z) < wall - 0.1 || cast(sx, sy, dir, true, s.z - 1.24) < wall - 0.1) continue;
+      double Hx = (predict(i, {f.x + 0.01, f.y, f.h}) - wall) / 0.01, Hy = (predict(i, {f.x, f.y + 0.01, f.h}) - wall) / 0.01;
+      double sd = 0.6 + 0.04 * std::fmax(0.0, z - 8);   // +-15 mm close, about 5% far
+      double PHx = P00 * Hx + P01 * Hy, PHy = P01 * Hx + P11 * Hy, S = Hx * PHx + Hy * PHy + sd * sd, e = z - wall;
+      if (e * e > TRK_GATE * S) continue;
+      double Kx = PHx / S, Ky = PHy / S;
+      f.x += Kx * e, f.y += Ky * e;
+      dfx += Kx * e, dfy += Ky * e;
+      P00 -= Kx * PHx, P01 -= Kx * PHy, P11 -= Ky * PHy;
+    }
+    if (dfx == 0 && dfy == 0) continue;
+    double ox = dfx * c0 - dfy * s0, oy = dfx * s0 + dfy * c0;
+    chassis.odom_x_set(chassis.odom_x_get() + ox);
+    chassis.odom_y_set(chassis.odom_y_get() + oy);
+    px += ox, py += oy, lx += ox, ly += oy;
+    sumx += dfx, sumy += dfy;
+    if (pros::millis() - logged > 500) {
+      logged = pros::millis();
+      std::printf("TRK,%lu,total %.2f,%.2f,sd %.2f\n", static_cast<unsigned long>(logged), sumx, sumy, std::sqrt(P00 + P11));
+      recorder::event("trk", sumx, sumy, std::sqrt(P00 + P11));
+    }
+  }
 }
 
 void line(char* buf, std::size_t n) {
