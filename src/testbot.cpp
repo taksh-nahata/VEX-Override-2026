@@ -164,7 +164,7 @@ static void run() {
   for (int full = 0; full < 2; full++) {
     if (full) {
       claw::open();
-      press_a("hold a PIN in", "the open claw");
+      press_a("stand a PIN in", "the open claw");   // on the floor, so it stays there when you let go
     }
     std::uint32_t t0 = pros::millis();
     bool got = claw::grab(1500);
@@ -184,6 +184,8 @@ static void run() {
   end();
   claw::open();
   pros::delay(700);
+  lift::move_to(9.5, 3000, 0.4);   // up off the goal first: lowering here would drive the claw into it
+  press_a("pull robot", "off the goal");
   lift::move_to(2.0, 3000, 0.4);
   begin(32, "push_to_pickup");
   press_a("PUSH: claw on", "auton's 1st", "pickup, A");
