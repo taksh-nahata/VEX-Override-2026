@@ -9,6 +9,14 @@ Double-click the file. Works offline, no install.
 
 Misses at a tournament: change the `_DEEP` / `_RIGHT` numbers at the top of `planned.cpp` and upload again. Saving from the planner overwrites them.
 
+## What it optimizes
+- **Whole route:** tries many approach angles and back-out distances at every target together, and keeps the fastest route that hits nothing. A pinned approach, back out or speed is left alone.
+- **Speed:** 85-120 by leg length; the last 8 in into a goal (70) or pin (35) stays slow.
+- **Motion:** turns under 20 deg are steered out while driving; back-outs flow into the next move unless a wall check needs a stop.
+- **Lift:** carry height = release height + **carry clearance** (setting, 5 in). This is lower than `tenth_auton`'s 14.2 / 23.9, so watch the held piece on the first run and raise it if it clips.
+
+The time shown is an estimate, not measured.
+
 ## What corrects itself on the robot
 - **Wall sensors:** at stops where a sensor is square to a wall, under 20 in, with nothing in the way, the odom is corrected (`align::fix`). At a score it then moves to where it should be (`auton::seat`): straight for a short or long miss, back 6 in and in again for a sideways miss over 1.25 in. Most mid-field stops have no view, so nothing happens there. The team's simulation (`tools/sim_walls.py`) says this is neutral when odom drift is 1% and helps at 3% or more.
 - **Claw current:** a pickup that grabbed nothing backs off 6 in, re-reads the walls and comes in 2 in deeper once (`auton::regrab`, costs about 1.5 s).

@@ -59,7 +59,7 @@
     <div class="grid">
       <label>start x<input id="sx" type="number" step="0.1"></label><label>start y<input id="sy" type="number" step="0.1"></label><label>heading<input id="sh" type="number"></label>
       <label>claw reach<input id="reach" type="number" step="0.1"></label><label>score deeper<input id="sdeep" type="number" step="0.1"></label><label>pickup deeper<input id="pdeep" type="number" step="0.1"></label>
-      <label>safety gap<input id="buf" type="number" step="0.25"></label><label class="check"><input id="preload" type="checkbox">preload</label><label class="check"><input id="toggle" type="checkbox">flip toggles</label>
+      <label>safety gap<input id="buf" type="number" step="0.25"></label><label>carry clearance<input id="clear2" type="number" step="0.5"></label><label class="check"><input id="preload" type="checkbox">preload</label><label class="check"><input id="toggle" type="checkbox">flip toggles</label>
       <button id="preset">Load the tenth_auton route</button><button id="load">Load from a // PLAN line</button><button id="copy">Copy code</button>
     </div>
     <textarea id="code" readonly></textarea>
@@ -113,13 +113,13 @@ function overlap(p, h, bx, by, height, hx, hy) {
 const nearWall = (p, h, gap) => [[-8.1,-8.05],[8.1,-8.05],[8.1,7.5],[-8.1,7.5]].some(([u, v]) => { const q = at(p, h, u, v); return Math.max(Math.abs(q.x), Math.abs(q.y)) > HALF - gap; });
 
 // what the body hits at (p, h). mine = the goal / pin this move is for
-function hits(plan, p, h, mine, final, taken, pins) {
+function hits(plan, p, h, mine, final, taken, pins, stacked = []) {
   const out = [], gap = plan.robot.buf;
   if (nearWall(p, h, gap)) out.push("touches the wall");
   for (const [gx, gy, height, half, kind] of GOALS) {
     const target = mine && gx === mine.x && gy === mine.y;
     if (target && final) { if (overlap(p, h, gx, gy, height, half, half) > 0.6) out.push("pushes into its own goal"); }
-    else if (overlap(p, h, gx, gy, height, half + gap, half + gap) > 0) out.push(`clips a ${kind} goal`);
+    else if (overlap(p, h, gx, gy, stacked.includes(gx + "," + gy) ? 20 : height, half + gap, half + gap) > 0) out.push(`clips a ${kind} goal`);
   }
   for (const [x0, x1, y0, y1, , z1] of BOXES) if (overlap(p, h, (x0+x1)/2, (y0+y1)/2, z1, (x1-x0)/2 + gap, (y1-y0)/2 + gap) > 0) out.push("clips a wall item");
   if (pins) for (const [px, py] of PINS)
@@ -155,106 +155,129 @@ function sensorRays(p, h, taken = []) {
 }
 
 // ===== plan -> moves =====
-const AUTO_LIFT = [4.2, 5.4, 15], AUTO_CARRY = [9.5, 14.2, 23.9];   // 1st, 2nd, 3rd piece on an alliance goal (tenth_auton)
+const AUTO_LIFT = [4.2, 5.4, 15];   // 1st, 2nd, 3rd piece on an alliance goal (tenth_auton). carry = that + the clearance setting
+const autoSpeed = d => Math.round(Math.min(120, Math.max(85, 70 + 1.5 * d)));   // long legs go faster; the last 8 in into a target stay slow
 
-function moveIssues(plan, m, taken) {
+const TURN = 20;   // deg: a drive that starts further off than this turns in place first, less is steered out on the way (path_to_auton.py TURN_FIX)
+
+function moveIssues(plan, m, taken, stacked) {
   const out = new Set();
   const turn = wrap(bearing(m.from, m.pts[0]) + (m.rev ? 180 : 0) - m.fromH);
-  if (m.kind !== "back" && Math.abs(turn) > 5)   // the turn in place before it
-    for (let k = 0; k <= 8; k++) hits(plan, m.from, m.fromH + turn * k / 8, null, false, taken, false).forEach(s => out.add(s + " while turning"));
+  if (m.kind !== "back" && Math.abs(turn) > TURN)   // the turn in place before it
+    for (let k = 0; k <= 8; k++) hits(plan, m.from, m.fromH + turn * k / 8, null, false, taken, false, stacked).forEach(s => out.add(s + " while turning"));
   let a = m.from;
   for (const b of m.pts) {
     const course = bearing(a, b), L = dist(a, b);
     if (m.kind !== "back") {
-      for (let d = m.first && a === m.from ? 6 : 2; d < L; d += 1.5)   // not the first inches: the start spot is against the wall
-        hits(plan, move(a, course, d), course + (m.rev ? 180 : 0), m.t, b.end && L - d < 10, taken, true).forEach(s => out.add(s));
-      hits(plan, b, b.end ? m.H : course + (m.rev ? 180 : 0), m.t, b.end, taken, true).forEach(s => out.add(s));
+      for (let d = m.first && a === m.from ? 6 : 2; d < L; d += 2)   // not the first inches: the start spot is against the wall
+        hits(plan, move(a, course, d), course + (m.rev ? 180 : 0), m.t, b.end && L - d < 10, taken, true, stacked).forEach(s => out.add(s));
+      hits(plan, b, b.end ? m.H : course + (m.rev ? 180 : 0), m.t, b.end, taken, true, stacked).forEach(s => out.add(s));
     }
     a = b;
   }
   return [...out];
 }
 
-function build(plan) {
-  const st = plan.start, moves = [], scored = {}, taken = [];
-  let pos = { x: st.x, y: st.y }, head = st.h, vias = [];
+// rough seconds for one move: 450 rpm on 2.75 in wheels = 65 in/s at speed 127, about 100 in/s^2 (one speed-up and slow-down per move), plus turn, settle, claw
+function moveTime(m) {
+  const ACC = 100;
+  let a = m.from, cruise = 0, len = 0, top = 0;
+  for (const b of m.pts) { const d = dist(a, b), v = 65 * b.speed / 127; cruise += d / v; len += d; top = Math.max(top, v); a = b; }
+  const turn = Math.abs(wrap(bearing(m.from, m.pts[0]) + (m.rev ? 180 : 0) - m.fromH));
+  const flows = (m.kind === "back" || m.kind === "out") && !m.rays.length;
+  return (len > top * top / ACC ? cruise + top / ACC : 2 * Math.sqrt(len / ACC)) + (turn > TURN ? 0.25 + turn / 360 : 0)
+    + (flows ? 0 : 0.15) + (m.kind === "score" ? 0.6 : m.kind === "pickup" ? 0.45 : 0) + (m.rays.length ? 0.1 : 0);
+}
+const estimate = (plan, moves) => moves.reduce((t, m) => t + moveTime(m), plan.toggle ? 1 : 0);
+
+// ===== plan -> moves =====
+// The route is searched as a whole, not one step at a time (a beam search): at every target each kept route tries every approach angle, after every score
+// several back-out distances, and only the `width` cheapest routes so far go on. cost = seconds + 1000 for each thing it hits.
+function build(plan, width = 12) {
+  const st = plan.start;
+  const add = (s, m) => {   // a route plus one more move
+    m.from = s.pos; m.fromH = s.head; m.first = !s.moves.length;
+    const end = m.pts[m.pts.length - 1];
+    m.rays = m.kind === "drive" || m.kind === "out" ? [] : sensorRays(end, m.endH, s.taken);
+    m.issues = null; m.taken = s.taken; m.stacked = s.stacked;
+    return { ...s, pos: end, head: m.endH, moves: [...s.moves, m], cost: s.cost + moveTime(m) - (m.rays.length ? 0.2 : 0) };
+  };
+  const judge = s => {   // collision checking is the slow part, so it is only done for routes that are still in the running
+    const m = s.moves[s.moves.length - 1];
+    m.issues = moveIssues(plan, m, m.taken, m.stacked);
+    s.cost += 1000 * m.issues.length;
+    return s;
+  };
+  const best = list => list.sort((a, b) => a.cost - b.cost).slice(0, width);
+  const flush = s => {
+    if (!s.vias.length) return s;
+    const rev = !!s.vias[0].rev, last = s.vias[s.vias.length - 1], prev = s.vias.length > 1 ? s.vias[s.vias.length - 2] : s.pos;
+    const m = { kind: "drive", pts: s.vias.map(v => ({ x: v.x, y: v.y, speed: v.speed })), rev, endH: bearing(prev, last) + (rev ? 180 : 0), i: last.i };
+    return judge(add({ ...s, vias: [] }, m));
+  };
+  let beam = [{ pos: { x: st.x, y: st.y }, head: st.h, cost: 0, moves: [], taken: [], stacked: [], vias: [] }];
   // turning in place next to the start wall would hit it: drive out first
   const s0 = plan.steps[0];
-  if (s0 && nearWall(pos, head, 4) && Math.abs(wrap(bearing(pos, s0) - head)) > 8) push({ kind: "out", pts: [{ ...move(pos, head, 8), speed: 90 }], rev: false, endH: head, i: 0 });
+  if (s0 && nearWall(st, st.h, 4) && Math.abs(wrap(bearing(st, s0) - st.h)) > TURN)
+    beam = [judge(add(beam[0], { kind: "out", pts: [{ ...move(st, st.h, 8), speed: 110 }], rev: false, endH: st.h, i: 0 }))];
+
   plan.steps.forEach((s, i) => {
     if (s.type === "drive") {
-      if (vias.length && !!vias[0].rev !== !!s.rev) flush();
-      vias.push({ x: s.x, y: s.y, rev: s.rev, speed: s.speed, i });
+      beam = beam.map(r => {
+        if (r.vias.length && !!r.vias[0].rev !== !!s.rev) r = flush(r);
+        const prev = r.vias.length ? r.vias[r.vias.length - 1] : r.pos;
+        return { ...r, vias: [...r.vias, { x: s.x, y: s.y, rev: s.rev, speed: s.speed ?? autoSpeed(dist(prev, s)), i }] };
+      });
       return;
     }
-    if (vias.length && vias[0].rev) flush();   // can't back into a score or a pickup
-    const t = { x: s.x, y: s.y }, from = vias.length ? vias[vias.length - 1] : pos;
+    const t = { x: s.x, y: s.y }, key = s.x + "," + s.y, goal = GOALS.find(g => g[0] === s.x && g[1] === s.y);
     const reach = plan.robot.reach - (s.type === "score" ? plan.robot.sdeep : plan.robot.pdeep);
-    const make = H => {
-      const end = move(t, H, -reach), straight = Math.abs(wrap(bearing(from, end) - H)) < 8;
-      const pts = vias.map(v => ({ x: v.x, y: v.y, speed: v.speed }));
-      if (!straight || (s.type === "pickup" && dist(from, end) > 12)) pts.push({ ...move(end, H, -8), speed: s.speed, approach: true });
-      pts.push({ x: end.x, y: end.y, speed: s.type === "score" ? 70 : 35, end: true });
-      const before = pts.length > 1 ? pts[pts.length - 2] : pos;
-      return { kind: s.type, pts, rev: false, H, endH: straight ? bearing(before, end) : H, s, i, t, from: pos, fromH: head, first: !moves.length };
-    };
-    let m;
-    if (s.heading != null) m = make(s.heading);
-    else {   // auto: the way in closest to a straight line that hits nothing; a wall sensor view breaks ties
-      let best = 1e9;
-      const base = bearing(from, t);
-      for (const off of [0,15,-15,30,-30,45,-45,60,-60,75,-75,90,-90,120,-120]) {
-        const c = make(base + off), end = c.pts[c.pts.length - 1];
-        const cost = moveIssues(plan, c, taken).length * 1000 + Math.abs(off) - (sensorRays(end, c.H, taken).length ? 10 : 0);
-        if (cost < best) best = cost, m = c;
+    const tries = [];
+    for (let r of beam) {
+      if (r.vias.length && r.vias[0].rev) r = flush(r);   // can't back into a score or a pickup
+      const from = r.vias.length ? r.vias[r.vias.length - 1] : r.pos, base = bearing(from, t);
+      for (const H of s.heading != null ? [s.heading] : [0,15,-15,30,-30,45,-45,60,-60,75,-75,90,-90,120,-120].map(o => base + o)) {
+        const end = move(t, H, -reach), straight = Math.abs(wrap(bearing(from, end) - H)) < 8, lead = move(end, H, -8);
+        const pts = r.vias.map(v => ({ x: v.x, y: v.y, speed: v.speed }));
+        if (!straight || dist(from, end) > 12) pts.push({ ...lead, speed: s.speed ?? autoSpeed(dist(from, lead)), approach: true });
+        pts.push({ x: end.x, y: end.y, speed: s.type === "score" ? 70 : 35, end: true });
+        const bend = pts.length > 1 ? Math.abs(wrap(H - bearing(pts.length > 2 ? pts[pts.length - 3] : r.pos, pts[pts.length - 2]))) : 0;
+        const m = { kind: s.type, pts, rev: false, H, endH: straight ? bearing(pts.length > 1 ? pts[pts.length - 2] : r.pos, end) : H, s, i, t };
+        if (s.type === "score") {
+          const n = r.stacked.filter(k => k === key).length, tall = goal && goal[4] !== "red" && goal[4] !== "blue";
+          m.lift = s.lift ?? (tall ? 15 : AUTO_LIFT[Math.min(n, 2)]);
+          m.carry = s.carry ?? Math.round((m.lift + plan.robot.clear) * 10) / 10;
+          m.guess = tall && s.lift == null;
+        } else m.lift = s.lift ?? 3;
+        const c = add({ ...r, vias: [] }, m);
+        c.cost += Math.max(0, bend - 30) / 90;   // a sharp bend at the lead point overshoots
+        tries.push(c);
       }
     }
-    if (s.type === "score") {
-      const k = s.x + "," + s.y, n = scored[k] = (scored[k] ?? -1) + 1, goal = GOALS.find(g => g[0] === s.x && g[1] === s.y);
-      const tall = goal && goal[4] !== "red" && goal[4] !== "blue";
-      m.lift = s.lift ?? (tall ? 15 : AUTO_LIFT[Math.min(n, 2)]);
-      m.carry = s.carry ?? (tall ? 23.9 : AUTO_CARRY[Math.min(n, 2)]);
-      m.guess = tall && s.lift == null;
-    } else m.lift = s.lift ?? 3;
-    push(m);
-    vias = [];
-    if (s.type === "pickup") taken.push(t);
-    const back = s.back ?? (s.type === "score" ? 14 : 0);
-    if (back > 0) push({ kind: "back", pts: [{ ...move(pos, head, -back), speed: 90 }], rev: true, endH: head, i });
-  });
-  flush();
-  return moves;
-  function push(m) {
-    m.from = pos; m.fromH = head; m.first = !moves.length;
-    m.issues = moveIssues(plan, m, taken);
-    pos = m.pts[m.pts.length - 1];
-    head = m.endH;
-    m.rays = m.kind === "drive" || m.kind === "out" ? [] : sensorRays(pos, head, taken);
-    moves.push(m);
-  }
-  function flush() {
-    if (!vias.length) return;
-    const rev = !!vias[0].rev, last = vias[vias.length - 1], prev = vias.length > 1 ? vias[vias.length - 2] : pos;
-    push({ kind: "drive", pts: vias.map(v => ({ x: v.x, y: v.y, speed: v.speed })), rev, endH: bearing(prev, last) + (rev ? 180 : 0), i: last.i });
-    vias = [];
-  }
-}
-
-// rough: 450 rpm on 2.75 in wheels = 65 in/s at speed 127, about 100 in/s^2, plus settle and mechanism waits
-function estimate(plan, moves) {
-  let t = plan.toggle ? 1 : 0;
-  for (const m of moves) {
-    let a = m.from;
-    const turn = Math.abs(wrap(bearing(a, m.pts[0]) + (m.rev ? 180 : 0) - m.fromH));
-    if (turn > 3) t += 0.25 + turn / 360;
-    for (const b of m.pts) {
-      const d = dist(a, b), v = 65 * b.speed / 127, acc = 100;
-      t += d > v*v/acc ? d/v + v/acc : 2 * Math.sqrt(d / acc);
-      a = b;
+    tries.sort((a, b) => a.cost - b.cost);
+    let kept = [];
+    for (const c of tries) {
+      if (kept.length === width && c.cost >= kept[width - 1].cost) break;
+      kept = best([...kept, judge(c)]);
     }
-    t += 0.15 + (m.kind === "score" ? 0.6 : m.kind === "pickup" ? 0.45 : 0) + (m.rays.length ? 0.1 : 0);
+    if (s.type === "pickup") beam = kept.map(r => ({ ...r, taken: [...r.taken, t] }));
+    else beam = best(kept.flatMap(r => {
+      r = { ...r, stacked: [...r.stacked, key] };
+      const backs = s.back != null ? [s.back] : backOuts(r, plan.steps[i + 1]);
+      return backs.map(d => d > 0 ? judge(add(r, { kind: "back", pts: [{ ...move(r.pos, r.head, -d), speed: 110 }], rev: true, endH: r.head, i })) : r);
+    }));
+  });
+  return best(beam.map(flush))[0].moves;
+
+  // back-out distances from which the turn to the next step clears the goal (and everything on it): the shortest, and two longer ones to choose between
+  function backOuts(r, next) {
+    if (!next) return [8];
+    for (let d = 8; d <= 18; d++) {
+      const b = move(r.pos, r.head, -d), turn = wrap(bearing(b, next) + (next.rev ? 180 : 0) - r.head);
+      if (Math.abs(turn) <= TURN || [0,1,2,3,4,5,6,7,8].every(k => !hits(plan, b, r.head + turn * k / 8, null, false, r.taken, false, r.stacked).length)) return [d, d + 4, d + 9];
+    }
+    return [14];
   }
-  return t;
 }
 
 // ===== moves -> src/planned.cpp =====
@@ -280,7 +303,7 @@ function emit(plan, moves) {
     }
     body.push("", `// step ${m.i + 1}: ${m.kind === "out" ? "clear the start wall" : m.kind === "back" ? "back out" : m.kind}`);
     const dir = m.rev ? "ez::rev" : "ez::fwd", first = names[0], last = names[names.length - 1];
-    if (m.kind !== "back" && Math.abs(wrap(bearing(m.from, m.pts[0]) + (m.rev ? 180 : 0) - m.fromH)) > 3)
+    if (m.kind !== "back" && Math.abs(wrap(bearing(m.from, m.pts[0]) + (m.rev ? 180 : 0) - m.fromH)) > TURN)
       body.push(`chassis.pid_turn_set({${first.x} * 1_in, ${first.y} * 1_in}, ${dir}, TURN_SPEED);`, "chassis.pid_wait_quick_chain();");
     if (m.kind === "score") {
       const low = toOdom(st, move(last.p, m.endH, -6));
@@ -288,10 +311,11 @@ function emit(plan, moves) {
     }
     if (m.kind === "pickup") body.push(`lift::go_async(${m.lift});`, "claw::close();");
     const pt = q => `{{${q.x} * 1_in, ${q.y} * 1_in}, ${dir}, ${q.speed}}`;
-    body.push(names.length === 1 ? `chassis.pid_odom_set(${pt(first)}, true);` : `chassis.pid_odom_set({${names.map(pt).join(",\n                        ")}}, true);`, "chassis.pid_wait();");
+    const flow = (m.kind === "back" || m.kind === "out") && !m.rays.length && m !== moves[moves.length - 1];   // nothing needs it stopped here: flow into the next move
+    body.push(names.length === 1 ? `chassis.pid_odom_set(${pt(first)}, true);` : `chassis.pid_odom_set({${names.map(pt).join(",\n                        ")}}, true);`, flow ? "chassis.pid_wait_quick_chain();" : "chassis.pid_wait();");
     if (m.kind === "score") {
       if (m.rays.length) body.push(`if (align::fix()) auton::seat(${last.x}, ${last.y});   // the walls correct the odom, then it moves to where it should be`);
-      body.push(`lift::move_to(${m.lift}, 800, 1.5);`, "claw::open();", "claw::close();   // closes once it has backed away");
+      body.push(`lift::move_to(${m.lift}, 800, 0.5);`, "claw::open();", "claw::close();   // closes once it has backed away");
     } else if (m.kind === "pickup") {
       body.push(m.s.retry === false ? "claw::grab(450);" : `if (!claw::grab(450)) auton::regrab(${last.x}, ${last.y});   // the claw current says it missed: back off and come in again`, "claw::keep_closing();");
       if (m.rays.length) body.push("align::fix();");
@@ -306,25 +330,26 @@ function emit(plan, moves) {
 }
 
 // tenth_auton's targets and arrival headings, to check the math against a run that works
-const PRESET = { v: 2, color: "red", start: { ...START.Left }, preload: true, toggle: true, robot: { reach: 8.56, sdeep: 1.5, pdeep: 6, buf: 0.5 }, steps: [
-  { type: "score", x: B, y: A, heading: 0, back: 14.3, speed: 90 },
-  { type: "pickup", x: A, y: A, heading: -51.1, speed: 100 },
-  { type: "score", x: B, y: A, heading: 85.4, back: 17.7, speed: 100 },
-  { type: "pickup", x: B, y: B, heading: 47, speed: 110 },
-  { type: "score", x: B, y: A, heading: 174.1, back: 0, speed: 100 },
+const PRESET = { v: 3, color: "red", start: { ...START.Left }, preload: true, toggle: true, robot: { reach: 8.56, sdeep: 1.5, pdeep: 6, buf: 0.5, clear: 5 }, steps: [
+  { type: "score", x: B, y: A, heading: 0 },
+  { type: "pickup", x: A, y: A, heading: -51.1 },
+  { type: "score", x: B, y: A, heading: 85.4 },
+  { type: "pickup", x: B, y: B, heading: 47 },
+  { type: "score", x: B, y: A, heading: 174.1 },
 ] };
 
 // ===== the page =====
 if (typeof document !== "undefined") {
   const $ = id => document.getElementById(id), cv = $("c"), g = cv.getContext("2d");
-  const fresh = () => ({ v: 2, color: "red", start: { ...START.Left }, preload: true, toggle: true, robot: { reach: 8.56, sdeep: 1.5, pdeep: 6, buf: 0.5 }, steps: [] });
+  const fresh = () => ({ v: 3, color: "red", start: { ...START.Left }, preload: true, toggle: true, robot: { reach: 8.56, sdeep: 1.5, pdeep: 6, buf: 0.5, clear: 5 }, steps: [] });
   let plan = fresh(), moves = [], sel = -1, drag = null, hover = null, anim = null, history = [];
   try {
     const old = JSON.parse(localStorage.plan);
     if (old.steps) plan = old;
-    if (!plan.v) { plan.v = 2; plan.color = "red"; for (const s of plan.steps) if (s.type === "pickup" || s.lift === 4.2 && s.carry === 9.5) delete s.lift, delete s.carry; }
+    if (!plan.v) { plan.color = "red"; for (const s of plan.steps) if (s.type === "pickup" || s.lift === 4.2 && s.carry === 9.5) delete s.lift, delete s.carry; }
+    if (!(plan.v >= 3)) { plan.v = 3; plan.robot.clear = 5; for (const s of plan.steps) { if (s.speed === 100) delete s.speed; if (s.back === 14) delete s.back; } }   // old fixed defaults -> automatic
   } catch (e) {}
-  const fields = { sx: ["start","x"], sy: ["start","y"], sh: ["start","h"], reach: ["robot","reach"], sdeep: ["robot","sdeep"], pdeep: ["robot","pdeep"], buf: ["robot","buf"] };
+  const fields = { sx: ["start","x"], sy: ["start","y"], sh: ["start","h"], reach: ["robot","reach"], sdeep: ["robot","sdeep"], pdeep: ["robot","pdeep"], buf: ["robot","buf"], clear2: ["robot","clear"] };
   const COLOR = { score: "#4ee1ff", pickup: "#ffd84a", drive: "#c9d1e0" };
   const change = fn => { history.push(JSON.stringify(plan)); fn(); render(); };
   let size = 700;
@@ -332,7 +357,7 @@ if (typeof document !== "undefined") {
 
   function render(list = true) {
     localStorage.plan = JSON.stringify(plan);
-    moves = build(plan);
+    moves = build(plan, drag ? 1 : 12);   // while dragging: the quick one-step choice, the full search on release
     for (const [id, [a, b]] of Object.entries(fields)) if (document.activeElement !== $(id)) $(id).value = plan[a][b];
     $("preload").checked = plan.preload; $("toggle").checked = plan.toggle;
     [...$("color").children].forEach(b => b.classList.toggle("on", b.classList.contains(plan.color)));
@@ -386,8 +411,8 @@ if (typeof document !== "undefined") {
             e => e.value === "" ? delete s.heading : s.heading = +e.value);
           num("Lift height", "lift", main?.lift);
         }
-        if (s.type === "score") { num("Carry height", "carry", main?.carry); num("Back out (in)", "back", 14); }
-        num("Speed", "speed", 100);
+        if (s.type === "score") { num("Carry height", "carry", main?.carry); num("Back out (in)", "back", "auto"); }
+        num("Speed", "speed", "auto");
         if (s.type === "drive") add("Backwards", `<input type="checkbox" ${s.rev ? "checked" : ""}>`, e => s.rev = e.checked);
         if (s.type === "pickup") add("Retry if missed", `<input type="checkbox" ${s.retry !== false ? "checked" : ""}>`, e => s.retry = e.checked);
         card.append(body);
@@ -463,8 +488,8 @@ if (typeof document !== "undefined") {
     const i = plan.steps.findIndex(s => s.type === "drive" && dist(s, raw) < 3);
     if (i >= 0) { history.push(JSON.stringify(plan)); drag = plan.steps[i]; sel = i; cv.setPointerCapture(e.pointerId); return render(); }
     change(() => {
-      if (p.kind === "floor") plan.steps.push({ type: "drive", x: p.x, y: p.y, speed: 100, rev: false });
-      else plan.steps.push({ type: p.kind, x: p.x, y: p.y, speed: 100 });
+      if (p.kind === "floor") plan.steps.push({ type: "drive", x: p.x, y: p.y, rev: false });
+      else plan.steps.push({ type: p.kind, x: p.x, y: p.y });
       sel = plan.steps.length - 1;
     });
   };
